@@ -1,0 +1,149 @@
+# Web interface — browser-based visualization
+
+A lightweight, chapter-organised web front end for the repository's own
+simulations and example programs. Its first purpose is to **view VHDL waveforms
+in the browser** when you are on a headless machine (WSL, a server, a Raspberry
+Pi) and cannot run GTKWave — but it is also a small, extensible platform for
+interactive computer-architecture experiments.
+
+It runs the repository's *real* tools (GHDL, the compiled benchmarks, the
+chapter Python modules) and visualises their output. Nothing is re-implemented;
+results are labelled **real** (an actual simulation/measurement) or **model**
+(an illustrative formula).
+
+<p align="center"><img src="../docs/images/hero.png" alt="The web interface: interactive VHDL waveform viewer" width="900"></p>
+
+## What it does
+
+- **VHDL waveforms (Ch 2–3).** Pick a testbench, run it in GHDL, and view the
+  VCD in an interactive canvas: digital signals and multi-bit buses, binary/
+  decimal/hex radix, zoom, pan, and a time cursor. A GTKWave replacement.
+- **Hack CPU, step by step (Ch 3).** Run a real program and step through the
+  recorded trace: program counter, disassembled instruction, A/D registers,
+  ALU output, control signals, and data-memory writes.
+- **Interactive experiments** that reuse the chapter code: cache simulator
+  (Ch 4), data representation (Ch 5), address translation (Ch 8), Amdahl's law
+  and interconnect topologies (Ch 9), matrix-multiply benchmark and the
+  roofline model (Ch 11), and the RISC-V decoder (Ch 13), plus a client-side
+  logic/ALU model (Ch 2).
+
+## Architecture
+
+```
+web/
+├── server.py        entry point: Flask if installed, else a stdlib server
+├── api.py           HTTP-agnostic request dispatch (shared by both servers)
+├── experiments.py   the whitelist of experiments + parameter validation
+├── runner.py        safe subprocess execution (timeout + resource limits)
+├── vcd.py           VCD waveform parser
+├── cputrace.py      builds the Hack CPU step trace from a VCD
+├── reuse.py         imports and calls the existing chapter modules
+├── requirements.txt Flask (optional)
+└── static/          index.html, css/, js/ (wave.js, cpu.js, viz.js, app.js)
+```
+
+The backend logic (parsing, running, reuse) is dependency-free; the server is a
+thin adapter. **Flask is preferred** (requested, and in `requirements.txt`);
+if it is not installed the server falls back to Python's standard-library HTTP
+server, so it runs anywhere with zero third-party packages.
+
+## Requirements
+
+- **Python 3** (standard library only for the fallback server).
+- **GHDL** for the waveform / CPU experiments (`sudo apt install ghdl`).
+- A C compiler (`build-essential`) for the matrix-multiply benchmark.
+- **Flask** is optional but recommended:
+  `sudo apt install python3-flask`, or in a virtualenv
+  `python3 -m venv .venv && . .venv/bin/activate && pip install -r web/requirements.txt`.
+
+The other experiments need only the chapter Python modules that already ship in
+the repository.
+
+## Running it
+
+From the repository root:
+
+```bash
+make web
+```
+
+Then open <http://localhost:8000> in a browser. Stop with Ctrl+C.
+
+Equivalent direct invocation (with options):
+
+```bash
+python3 web/server.py --host 127.0.0.1 --port 8000
+python3 web/server.py --stdlib          # force the no-dependency server
+```
+
+Host and port can also be set via environment variables (used by `make web`):
+
+```bash
+make web CA_WEB_PORT=8080
+```
+
+The server **binds to 127.0.0.1 (localhost) by default** and does not expose
+itself to the network.
+
+## Remote / headless access over SSH
+
+The intended workflow for a server or WSL without a desktop: run the web
+interface on the remote host and forward the port to your laptop with SSH.
+
+```bash
+# on your laptop:
+ssh -L 8000:localhost:8000 user@remote-host
+# then, on the remote host:
+cd computer-architecture && make web
+# finally, open http://localhost:8000 in your laptop's browser
+```
+
+All traffic goes through the encrypted SSH tunnel; the server still listens
+only on the remote's localhost. This replaces X11-forwarding GTKWave and works
+over slow links.
+
+For **WSL 2**, `localhost` is shared with Windows, so after `make web` inside
+WSL you can simply open <http://localhost:8000> in your Windows browser — no
+forwarding needed.
+
+## Security model
+
+The interface never runs arbitrary commands. Specifically:
+
+- Only the **predefined experiments** in `experiments.py` can be executed.
+- Every parameter is **validated** (type, range, or enum) before use; invalid
+  input returns HTTP 400 and nothing runs.
+- Commands are built as **argv lists and run without a shell** (`shell=False`),
+  so there is no shell-metacharacter injection.
+- Every run has a **wall-clock timeout** and, on Linux, **CPU-time and memory
+  (RLIMIT) limits** applied to the child process.
+- Captured output is size-capped; static file serving is confined to
+  `web/static` (no path traversal).
+- The server binds to localhost by default.
+
+Treat the interface as a local teaching tool. Do not bind it to a public
+interface; use SSH forwarding for remote access.
+
+## Using the interface
+
+1. Choose an experiment from the chapter list on the left.
+2. Read the description (and whether it is **real** or a **model**).
+3. Set the parameters and press **Run**.
+4. Explore the result: drag/zoom the waveform, step the CPU, read the tables
+   and charts.
+5. Work through the **Questions for students** at the bottom; the raw
+   simulation/execution **log** is available in a collapsible panel.
+
+## Extending it
+
+To add an experiment, append one entry to `EXPERIMENTS` in `experiments.py`
+(id, chapter, kind, description, params, and either a handler or a VHDL source
+list), and — for a new result shape — a small renderer in `static/js/viz.js`.
+No other wiring is needed; the navigation and parameter forms are generated
+from the registry.
+
+## Relationship to GTKWave
+
+GTKWave remains fully supported as the desktop waveform viewer
+(`make -C 02-digital-logic/vhdl waves TB=tb_alu && gtkwave tb_alu.vcd`). The web
+viewer is the headless alternative; use whichever suits your environment.

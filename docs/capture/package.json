@@ -1,0 +1,16 @@
+{
+  "name": "ca-web-capture",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Playwright scripts that capture real screenshots and GIFs of the Computer Architecture web interface.",
+  "type": "commonjs",
+  "scripts": {
+    "shots": "node capture.js",
+    "gifs": "node gifs.js"
+  },
+  "dependencies": {
+    "playwright": "^1.47.0",
+    "pngjs": "^7.0.0",
+    "gifenc": "^1.0.3"
+  }
+}

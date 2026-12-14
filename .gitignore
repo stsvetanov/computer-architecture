@@ -1,0 +1,43 @@
+# Compiled objects and binaries
+*.o
+*.obj
+*.a
+*.so
+*.out
+a.out
+*.exe
+
+# Per-example build output directories
+build/
+bin/
+
+# Generated assembly / listings from the "look at the assembly" exercises
+*.s.gen
+*.lst
+
+# Program outputs that students regenerate
+*.svg
+*.png
+*.csv
+*.dat
+perf.data
+perf.data.old
+cachegrind.out.*
+callgrind.out.*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Web capture tooling (Node/Playwright) - scripts are tracked, deps are not
+docs/capture/node_modules/
+docs/capture/package-lock.json
+
+# Editor / OS noise
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

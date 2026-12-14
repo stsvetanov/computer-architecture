@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Computer Architecture — Interactive</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header>
+    <h1>Computer Architecture — Interactive Experiments</h1>
+    <span class="backend" id="backend-note">a browser front end for the repository's simulations and examples</span>
+  </header>
+
+  <div class="layout">
+    <nav id="nav" aria-label="Chapters">
+      <div class="nav-loading">Loading experiments…</div>
+    </nav>
+
+    <main id="main">
+      <section id="welcome">
+        <h2>Welcome</h2>
+        <p>This interface runs the repository's own simulations and example
+        programs and visualises the results in your browser — no desktop GUI
+        required. Pick an experiment from the left.</p>
+        <ul>
+          <li><strong>VHDL waveforms</strong> (Chapters 2–3) run in GHDL and
+          are drawn here as an alternative to GTKWave.</li>
+          <li><strong>The Hack CPU</strong> can be stepped through cycle by
+          cycle from a recorded simulation trace.</li>
+          <li>Other experiments reuse the chapter programs (cache simulator,
+          address translation, Amdahl's law, roofline, RISC-V decoder, …).</li>
+        </ul>
+        <p class="note">Results are labelled <span class="tag real">real</span>
+        (an actual simulation or measurement) or
+        <span class="tag model">model</span> (an illustrative formula).</p>
+      </section>
+
+      <section id="experiment" hidden>
+        <div class="exp-head">
+          <h2 id="exp-title"></h2>
+          <span id="exp-kind" class="tag"></span>
+        </div>
+        <p id="exp-desc" class="desc"></p>
+
+        <form id="params" class="params"></form>
+        <div class="controls">
+          <button id="run-btn" type="button">Run</button>
+          <span id="status" class="status"></span>
+        </div>
+
+        <div id="result" class="result"></div>
+
+        <details id="questions-box" class="questions">
+          <summary>Questions for students</summary>
+          <ol id="questions"></ol>
+        </details>
+
+        <details id="log-box" class="log" hidden>
+          <summary>Simulation / execution log</summary>
+          <pre id="log"></pre>
+        </details>
+      </section>
+    </main>
+  </div>
+
+  <script src="js/wave.js"></script>
+  <script src="js/cpu.js"></script>
+  <script src="js/viz.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

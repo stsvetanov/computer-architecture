@@ -1,0 +1,15 @@
+# Web interface dependencies.
+#
+# Flask is the preferred backend. It is OPTIONAL: if it is not installed,
+# web/server.py automatically falls back to a server built on the Python
+# standard library, so `make web` works with no third-party packages at all
+# (ideal for headless and remote hosts).
+#
+# Install (choose one):
+#   sudo apt install python3-flask           # system package (no pip needed)
+#   python3 -m venv .venv && . .venv/bin/activate && pip install -r web/requirements.txt
+#
+# Everything else (VCD parsing, the experiment runner, the chapter wrappers)
+# uses only the Python standard library.
+
+Flask>=3.0

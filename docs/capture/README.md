@@ -1,0 +1,56 @@
+# Screenshot & GIF capture
+
+Reusable [Playwright](https://playwright.dev/) scripts that capture the **real**
+rendered web interface for the repository's documentation. All images in
+[`docs/images`](../images) and GIFs in [`docs/gifs`](../gifs) are produced by
+these scripts — no mock-ups.
+
+## What it produces
+
+- `capture.js` → one PNG per experiment (plus `hero.png` and an error-state
+  shot) in `docs/images/`.
+- `gifs.js` → short animated GIFs (waveform exploration, CPU stepping, cache
+  simulation) in `docs/gifs/`, encoded with `gifenc` (no ffmpeg/ImageMagick
+  needed).
+
+## Requirements
+
+- Node.js 18+ and npm.
+- The web interface running and reachable (default `http://localhost:8099`).
+
+The dependencies (`playwright`, `pngjs`, `gifenc`) are installed locally into
+`docs/capture/node_modules/` (git-ignored); they are **not** needed to run the
+web interface itself.
+
+## How to regenerate
+
+```bash
+# 1. start the web server (from the repository root), on port 8099:
+CA_WEB_PORT=8099 make web            # or: python3 web/server.py --port 8099
+
+# 2. in another terminal, install deps once and run the capture:
+cd docs/capture
+npm install
+npx playwright install chromium      # downloads a headless browser (~130 MB)
+npm run shots                        # -> docs/images/*.png
+npm run gifs                         # -> docs/gifs/*.gif
+```
+
+Point the scripts at a different server with the `CA_WEB_URL` environment
+variable, e.g. `CA_WEB_URL=http://localhost:8000 npm run shots`.
+
+## Notes for Windows + WSL
+
+If the web server runs inside WSL and Node/Playwright are installed on Windows,
+Playwright can reach the server at `http://localhost:8099` thanks to WSL 2's
+localhost forwarding — run `npm run shots` from a Windows terminal in this
+folder. This is how the committed assets were generated.
+
+## Files
+
+| File | Purpose |
+|------|---------|
+| `lib.js` | shared helpers: open the app, select an experiment, set parameters, run |
+| `capture.js` | per-experiment screenshots |
+| `gifs.js` | frame-based animated GIFs |
+| `package.json` | dependency list and `npm run` scripts |

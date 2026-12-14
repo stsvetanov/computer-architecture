@@ -1,0 +1,422 @@
+"""
+experiments.py - the whitelist of experiments the web interface can run.
+
+Everything the browser can trigger is defined here. There is no way to run an
+arbitrary command: each experiment names a fixed program (or a reuse.py
+function), declares its parameters with types and ranges, and the dispatcher
+validates every parameter before building a fixed argv list for runner.py.
+
+Experiment kinds:
+  vcd   - run a GHDL testbench, return the parsed waveform + simulation log
+  cpu   - like vcd, plus a step-by-step CPU trace (cputrace.py)
+  proc  - build and run a real program, return its (parsed) text output
+  json  - call a reuse.py wrapper (existing chapter code) and return data
+  client- rendered entirely in the browser (no backend call)
+"""
+from __future__ import annotations
+
+import os
+import tempfile
+import shutil
+
+import runner
+import vcd as vcd_mod
+import cputrace
+import reuse
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# --- VHDL source lists (mirror the chapter Makefiles) ----------------------
+CH2_DIR = "02-digital-logic/vhdl"
+CH2_SOURCES = ["hack_types.vhd", "gates.vhd", "mux.vhd", "adders.vhd",
+               "alu.vhd", "sequential.vhd", "memory.vhd",
+               "tb_gates.vhd", "tb_mux.vhd", "tb_adders.vhd",
+               "tb_alu.vhd", "tb_sequential.vhd", "tb_memory.vhd"]
+CH2_TBS = ["tb_gates", "tb_mux", "tb_adders", "tb_alu",
+           "tb_sequential", "tb_memory"]
+
+CH3_DIR = "03-microarchitecture/vhdl"
+_CH2_PREFIXED = ["../../02-digital-logic/vhdl/" + s
+                 for s in CH2_SOURCES if not s.startswith("tb_")]
+CH3_SOURCES = _CH2_PREFIXED + ["cpu.vhd", "programs_pkg.vhd",
+                               "computer.vhd", "tb_computer.vhd"]
+CH3_TBS = ["tb_add", "tb_sum"]
+
+
+# ===========================================================================
+# Parameter validation
+# ===========================================================================
+class ParamError(ValueError):
+    pass
+
+
+def validate(params, specs):
+    """Validate a dict of raw params against the experiment's specs.
+
+    Returns a cleaned dict; raises ParamError on any invalid value.
+    """
+    clean = {}
+    for spec in specs:
+        name = spec["name"]
+        raw = params.get(name, spec.get("default"))
+        typ = spec["type"]
+        try:
+            if typ == "int":
+                v = int(raw)
+            elif typ == "float":
+                v = float(raw)
+            elif typ == "hex":
+                v = int(str(raw), 16) if isinstance(raw, str) else int(raw)
+            elif typ == "bool":
+                v = str(raw).lower() in ("1", "true", "yes", "on")
+            elif typ == "enum":
+                v = str(raw)
+                if v not in spec["choices"]:
+                    raise ParamError("%s must be one of %s" %
+                                     (name, spec["choices"]))
+            else:
+                v = str(raw)
+        except (TypeError, ValueError):
+            raise ParamError("invalid value for %s: %r" % (name, raw))
+
+        if typ in ("int", "float", "hex"):
+            if "min" in spec and v < spec["min"]:
+                raise ParamError("%s must be >= %s" % (name, spec["min"]))
+            if "max" in spec and v > spec["max"]:
+                raise ParamError("%s must be <= %s" % (name, spec["max"]))
+        clean[name] = v
+    return clean
+
+
+# ===========================================================================
+# Runners for each kind
+# ===========================================================================
+def _run_vhdl(vhdl_dir, sources, tb, stop="1ms", timeout=60):
+    cwd = os.path.join(REPO_ROOT, vhdl_dir)
+    workdir = tempfile.mkdtemp(prefix="ghdl_")
+    vcd_path = os.path.join(workdir, "out.vcd")
+    try:
+        analyze = ["ghdl", "-a", "--std=08", "--workdir=" + workdir] + sources
+        simulate = ["ghdl", "--elab-run", "--std=08", "--workdir=" + workdir,
+                    tb, "--vcd=" + vcd_path, "--ieee-asserts=disable-at-0",
+                    "--stop-time=" + stop]
+        res = runner.run_sequence([analyze, simulate], cwd=cwd,
+                                  timeout=timeout, mem_mb=1024)
+        data = None
+        if os.path.exists(vcd_path):
+            data = vcd_mod.parse_vcd(vcd_path)
+        return res, data
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def run_experiment(exp, raw_params):
+    specs = exp.get("params", [])
+    params = validate(raw_params, specs)
+    kind = exp["kind"]
+
+    if kind == "vcd":
+        tb = params["tb"]
+        res, data = _run_vhdl(exp["dir"], exp["sources"], tb)
+        if data is None and res["ok"]:
+            res["ok"] = False
+            res["stderr"] += "\n(no VCD produced)"
+        return {"ok": res["ok"], "timed_out": res["timed_out"],
+                "log": (res["stdout"] + "\n" + res["stderr"]).strip(),
+                "duration": res["duration"], "vcd": data, "tb": tb}
+
+    if kind == "cpu":
+        tb = params["tb"]
+        res, data = _run_vhdl(exp["dir"], exp["sources"], tb)
+        trace = cputrace.build_cpu_trace(data) if data else {"steps": []}
+        return {"ok": res["ok"], "timed_out": res["timed_out"],
+                "log": (res["stdout"] + "\n" + res["stderr"]).strip(),
+                "duration": res["duration"], "trace": trace, "tb": tb}
+
+    if kind == "proc":
+        return exp["handler"](params)
+
+    if kind == "json":
+        return {"ok": True, "data": exp["handler"](params)}
+
+    if kind == "client":
+        return {"ok": True, "data": {}}
+
+    return {"ok": False, "error": "unknown experiment kind"}
+
+
+# ===========================================================================
+# proc handlers (real programs)
+# ===========================================================================
+def _matmul(params):
+    n, bs = params["n"], params["block"]
+    build = ["make", "-C", "11-performance", "matmul"]
+    r1 = runner.run(build, cwd=REPO_ROOT, timeout=60)
+    if not r1["ok"]:
+        return {"ok": False, "log": r1["stdout"] + r1["stderr"]}
+    r2 = runner.run([os.path.join(REPO_ROOT, "11-performance", "matmul"),
+                     str(n), str(bs)], cwd=REPO_ROOT, timeout=120, mem_mb=2048)
+    rows = []
+    for line in r2["stdout"].splitlines():
+        for key in ("ijk", "ikj", "blocked", "bs ="):
+            if key in line and "GFLOP/s" in line:
+                rows.append(line.strip())
+                break
+    return {"ok": r2["ok"], "timed_out": r2["timed_out"],
+            "log": r2["stdout"], "rows": rows, "real": True,
+            "duration": round(r1["duration"] + r2["duration"], 3)}
+
+
+# ===========================================================================
+# The registry
+# ===========================================================================
+EXPERIMENTS = [
+    # ---- Chapter 2 ----
+    {
+        "id": "ch2_waveform", "chapter": 2, "kind": "vcd",
+        "title": "Digital-logic waveforms (GHDL)",
+        "dir": CH2_DIR, "sources": CH2_SOURCES,
+        "description": "Run a Chapter 2 VHDL testbench in GHDL and view the "
+                       "resulting waveform in the browser - the headless "
+                       "alternative to GTKWave. Each testbench self-checks "
+                       "with assertions; the log shows the result.",
+        "params": [{"name": "tb", "type": "enum", "choices": CH2_TBS,
+                    "default": "tb_alu", "label": "Testbench"}],
+        "questions": [
+            "In tb_alu, set the radix to hex and read x, y and result for each "
+            "operation. Which control bits (zx,nx,zy,ny,f,no) produce x-y?",
+            "In tb_adders, watch the carry ripple: which inputs make it travel "
+            "the furthest?",
+            "In tb_sequential, confirm the D flip-flop only changes on the "
+            "rising clock edge.",
+        ],
+    },
+    {
+        "id": "ch2_logic", "chapter": 2, "kind": "client",
+        "title": "Interactive gates, mux and ALU (model)",
+        "description": "A client-side logic model: toggle inputs and control "
+                       "bits and watch gates, a multiplexer and the Hack ALU "
+                       "respond, with live truth tables. Illustrative model "
+                       "(the real hardware is the VHDL above and gates.c).",
+        "params": [], "questions": [
+            "Build XOR from the NAND truth table shown. How many NANDs does "
+            "the circuit in gates.vhd use?",
+            "Set the ALU control bits to compute 0, 1, -1 and D-A.",
+        ],
+    },
+    # ---- Chapter 3 ----
+    {
+        "id": "ch3_cpu", "chapter": 3, "kind": "cpu",
+        "title": "Hack CPU step-by-step (real trace)",
+        "dir": CH3_DIR, "sources": CH3_SOURCES,
+        "description": "Run a real program on the Hack CPU in GHDL and step "
+                       "through the recorded trace cycle by cycle: program "
+                       "counter, instruction (disassembled), A/D registers, "
+                       "ALU output, control signals and memory writes.",
+        "params": [{"name": "tb", "type": "enum", "choices": CH3_TBS,
+                    "default": "tb_sum", "label": "Program"}],
+        "questions": [
+            "Step through tb_sum. At which cycle does the JGE finally jump to "
+            "the end, and what is the counter i (RAM[1]) then?",
+            "Watch RAM[0] receive the partial sums 1, 3, 6, 10, 15.",
+            "For tb_add, confirm the three computations @2;D=A, D=D+A, M=D.",
+        ],
+    },
+    {
+        "id": "ch3_waveform", "chapter": 3, "kind": "vcd",
+        "title": "CPU waveforms (GHDL)",
+        "dir": CH3_DIR, "sources": CH3_SOURCES,
+        "description": "The same CPU programs as raw waveforms: inspect pc, "
+                       "the instruction, the A and D registers and the write "
+                       "bus signal by signal.",
+        "params": [{"name": "tb", "type": "enum", "choices": CH3_TBS,
+                    "default": "tb_sum", "label": "Program"}],
+        "questions": [
+            "Select pc and set the radix to decimal; watch it jump back to 4 "
+            "at the end of each loop iteration.",
+        ],
+    },
+    # ---- Chapter 4 ----
+    {
+        "id": "ch4_cache", "chapter": 4, "kind": "json",
+        "title": "Cache simulator (real simulation)",
+        "handler": lambda p: reuse.cache_simulate(
+            p["size"], p["line"], p["ways"], p["pattern"], p["n"]),
+        "description": "Run the Chapter 4 set-associative LRU cache simulator "
+                       "(cache_sim.py) over a chosen access pattern and see "
+                       "hits, misses and the three-Cs breakdown, plus the "
+                       "tag/index/offset of each access.",
+        "params": [
+            {"name": "size", "type": "int", "default": 2048, "min": 64,
+             "max": 1 << 20, "label": "Cache size (bytes)"},
+            {"name": "line", "type": "int", "default": 64, "min": 8,
+             "max": 4096, "label": "Line size (bytes)"},
+            {"name": "ways", "type": "int", "default": 4, "min": 1, "max": 64,
+             "label": "Associativity (ways)"},
+            {"name": "pattern", "type": "enum",
+             "choices": ["sequential", "stride-line", "loop", "random"],
+             "default": "sequential", "label": "Access pattern"},
+            {"name": "n", "type": "int", "default": 256, "min": 1, "max": 20000,
+             "label": "Number of accesses"},
+        ],
+        "questions": [
+            "With 'sequential', why is the hit rate (line/4 - 1)/(line/4)?",
+            "Switch to 'stride-line': why does every access miss?",
+            "Shrink the cache below the 'loop' working set - watch capacity "
+            "misses appear.",
+        ],
+    },
+    # ---- Chapter 5 ----
+    {
+        "id": "ch5_datarep", "chapter": 5, "kind": "json",
+        "title": "Data representation (exact)",
+        "handler": lambda p: reuse.datarep(p["value"], int(p["width"])),
+        "description": "Show a number's exact binary, hexadecimal, two's-"
+                       "complement and (for 32-bit) IEEE-754 representation, "
+                       "and its little- vs big-endian byte order.",
+        "params": [
+            {"name": "value", "type": "int", "default": -5,
+             "min": -(1 << 31), "max": (1 << 31) - 1, "label": "Integer value"},
+            {"name": "width", "type": "enum", "choices": ["8", "16", "32"],
+             "default": "32", "label": "Width (bits)"},
+        ],
+        "questions": [
+            "Enter -1 at width 8, 16, 32: why is it all ones each time?",
+            "Enter 1042284544 at width 32 and read the IEEE-754 fields - what "
+            "float is it?",
+        ],
+    },
+    # ---- Chapter 8 ----
+    {
+        "id": "ch8_translate", "chapter": 8, "kind": "json",
+        "title": "Virtual address translation (model)",
+        "handler": lambda p: reuse.translate(p["vaddr"], p["scheme"],
+                                             p["frame"]),
+        "description": "Split a virtual address into page number and offset "
+                       "(single-level) or directory/table/offset (two-level), "
+                       "and form the physical address from a chosen frame. "
+                       "Uses the Chapter 8 decomposition (pagetable.py).",
+        "params": [
+            {"name": "vaddr", "type": "hex", "default": "0x00001ABC",
+             "min": 0, "max": (1 << 32) - 1, "label": "Virtual address (hex)"},
+            {"name": "scheme", "type": "enum", "choices": ["single", "two-level"],
+             "default": "single", "label": "Page-table scheme"},
+            {"name": "frame", "type": "int", "default": 0x55, "min": 0,
+             "max": (1 << 20) - 1, "label": "Physical frame number"},
+        ],
+        "questions": [
+            "For 4 KB pages, how many bits are the offset? Change the address "
+            "within the same page - which field stays constant?",
+            "Switch to two-level: how is the 20-bit page number split?",
+        ],
+    },
+    # ---- Chapter 9 ----
+    {
+        "id": "ch9_amdahl", "chapter": 9, "kind": "json",
+        "title": "Amdahl's law (model)",
+        "handler": lambda p: reuse.amdahl_curve(p["p"], p["nmax"]),
+        "description": "Plot the speedup predicted by Amdahl's law for a "
+                       "parallel fraction p (amdahl.py), and show the ceiling "
+                       "1/(1-p).",
+        "params": [
+            {"name": "p", "type": "float", "default": 0.95, "min": 0.0,
+             "max": 1.0, "label": "Parallel fraction p"},
+            {"name": "nmax", "type": "int", "default": 128, "min": 1,
+             "max": 1024, "label": "Max processors"},
+        ],
+        "questions": [
+            "At p=0.95, what is the ceiling? How many cores reach half of it?",
+            "Why does raising p from 0.95 to 0.99 matter more than doubling "
+            "the cores?",
+        ],
+    },
+    {
+        "id": "ch9_topology", "chapter": 9, "kind": "json",
+        "title": "Interconnect topologies (model)",
+        "handler": lambda p: reuse.topology_metrics(p["n"]),
+        "description": "Compare degree, diameter, bisection width and link "
+                       "count of common network topologies (topology.py).",
+        "params": [
+            {"name": "n", "type": "int", "default": 16, "min": 2, "max": 1024,
+             "label": "Number of nodes"},
+        ],
+        "questions": [
+            "Rank the topologies by diameter at n=64. Which keeps both degree "
+            "and diameter small?",
+            "Why does the hypercube need n to be a power of two?",
+        ],
+    },
+    # ---- Chapter 11 ----
+    {
+        "id": "ch11_matmul", "chapter": 11, "kind": "proc",
+        "title": "Matrix-multiply optimisation (real benchmark)",
+        "handler": _matmul,
+        "description": "Compile and run the Chapter 11 matrix-multiply "
+                       "benchmark (naive ijk, loop-reordered ikj, and blocked) "
+                       "and compare the measured GFLOP/s. These are REAL "
+                       "measurements on this machine.",
+        "params": [
+            {"name": "n", "type": "int", "default": 512, "min": 64, "max": 1024,
+             "label": "Matrix size N"},
+            {"name": "block", "type": "int", "default": 64, "min": 8, "max": 256,
+             "label": "Block size"},
+        ],
+        "questions": [
+            "Why is ikj so much faster than ijk? Which operand has the bad "
+            "stride in ijk?",
+            "Which block size is fastest, and does a tile of B fit in your L1?",
+        ],
+    },
+    {
+        "id": "ch11_roofline", "chapter": 11, "kind": "json",
+        "title": "Roofline model (model)",
+        "handler": lambda p: reuse.roofline_data(p["peak"], p["bw"]),
+        "description": "Draw the roofline (compute ceiling + bandwidth slope) "
+                       "for a machine you describe, and place several kernels "
+                       "on it (roofline.py).",
+        "params": [
+            {"name": "peak", "type": "float", "default": 100.0, "min": 1.0,
+             "max": 100000.0, "label": "Peak GFLOP/s"},
+            {"name": "bw", "type": "float", "default": 25.0, "min": 1.0,
+             "max": 10000.0, "label": "Bandwidth GB/s"},
+        ],
+        "questions": [
+            "What is the ridge point for your numbers?",
+            "Is the dot product memory- or compute-bound on your machine?",
+        ],
+    },
+    # ---- Chapter 13 ----
+    {
+        "id": "ch13_decode", "chapter": 13, "kind": "json",
+        "title": "RISC-V instruction decode (real)",
+        "handler": lambda p: reuse.riscv_decode(p["word"]),
+        "description": "Decode a 32-bit RISC-V instruction word into its "
+                       "fields and assembly, using the Chapter 13 decoder "
+                       "(decode.py).",
+        "params": [
+            {"name": "word", "type": "hex", "default": "0x00C68633",
+             "min": 0, "max": (1 << 32) - 1, "label": "Instruction word (hex)"},
+        ],
+        "questions": [
+            "Decode 0x00C68633. Which fields are rd, rs1, rs2? Why is it "
+            "R-type?",
+            "Try 0x00008067 (ret). What real instruction is it?",
+        ],
+    },
+]
+
+BY_ID = {e["id"]: e for e in EXPERIMENTS}
+
+
+def public_list():
+    """The experiment metadata the browser needs (no handlers/functions)."""
+    out = []
+    for e in EXPERIMENTS:
+        out.append({
+            "id": e["id"], "chapter": e["chapter"], "kind": e["kind"],
+            "title": e["title"], "description": e["description"],
+            "questions": e.get("questions", []),
+            "params": [{k: v for k, v in spec.items()}
+                       for spec in e.get("params", [])],
+        })
+    return out
