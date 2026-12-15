@@ -208,10 +208,53 @@ def datarep(value, width):
         "big_endian": ["%02x" % b for b in be],
     }
     if width == 32:
-        bits = format(u, "032b")
-        f = struct.unpack("<f", struct.pack("<I", u))[0]
-        out["ieee754"] = {
-            "sign": bits[0], "exponent": bits[1:9], "fraction": bits[9:],
-            "exp_value": int(bits[1:9], 2) - 127, "float": f,
-        }
+        # Two distinct meanings of "this integer as a float", shown together:
+        #  (a) reinterpret the 32 raw bits as an IEEE-754 float (bit-cast), and
+        #  (b) convert the integer VALUE numerically to the nearest float.
+        bitcast_f = struct.unpack("<f", struct.pack("<I", u))[0]
+        out["float_bitcast"] = _float32_info(u, bitcast_f)
+
+        numeric_f = struct.unpack("<f", struct.pack("<f", float(signed)))[0]
+        numeric_bits = struct.unpack("<I", struct.pack("<f", numeric_f))[0]
+        info = _float32_info(numeric_bits, numeric_f)
+        info["source_int"] = signed
+        info["rounded"] = (float(signed) != numeric_f)
+        out["float_numeric"] = info
     return out
+
+
+def _fmt_float(f):
+    """Format a float for display, including the non-finite special values."""
+    import math
+    if math.isnan(f):
+        return "NaN"
+    if math.isinf(f):
+        return "+Infinity" if f > 0 else "-Infinity"
+    return repr(f)
+
+
+def _float32_info(ubits, fval):
+    """Decode a 32-bit pattern as IEEE-754 single precision, with class."""
+    ubits &= 0xFFFFFFFF
+    bits = format(ubits, "032b")
+    sign, exp_s, frac_s = bits[0], bits[1:9], bits[9:]
+    exp_field = int(exp_s, 2)
+    frac_field = int(frac_s, 2)
+    if exp_field == 0xFF:
+        cls = "infinity" if frac_field == 0 else "NaN"
+        exp_value = None
+    elif exp_field == 0:
+        cls = "negative zero" if (frac_field == 0 and sign == "1") else (
+            "zero" if frac_field == 0 else "subnormal")
+        exp_value = (1 - 127) if frac_field else None     # subnormals use 2^-126
+    else:
+        cls = "normal"
+        exp_value = exp_field - 127
+    return {
+        "sign": sign, "exponent": exp_s, "fraction": frac_s,
+        "exp_field": exp_field, "frac_field": frac_field,
+        "exp_value": exp_value, "class": cls,
+        "hex": format(ubits, "08X"),
+        "value": _fmt_float(fval),      # a string, so NaN/Inf stay valid JSON
+        "negative": sign == "1",
+    }

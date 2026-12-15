@@ -76,14 +76,42 @@ const Viz = (() => {
       ["little-endian bytes", d.little_endian.join(" ")],
       ["big-endian bytes", d.big_endian.join(" ")],
     ]));
-    if (d.ieee754) {
-      const f = d.ieee754;
+    if (d.float_bitcast && d.float_numeric) {
       el.appendChild(h("h3", {style: "font-size:14px;margin:12px 0 4px"},
-        "IEEE-754 single precision"));
-      el.appendChild(table(
-        ["sign", "exponent (8b)", "fraction (23b)", "exp value", "value"],
-        [[f.sign, f.exponent, f.fraction, f.exp_value, f.float]], [1, 2]));
+        "As an IEEE-754 single-precision float — two interpretations"));
+      el.appendChild(h("div", {class: "note"},
+        "<b>Bit-cast</b>: reinterpret the 32 raw bits as a float. " +
+        "<b>Numeric</b>: convert the integer <em>value</em> to the nearest " +
+        "float (it may round, and may differ completely from the bit-cast)."));
+      el.appendChild(floatCompare(d.float_bitcast, d.float_numeric));
     }
+  }
+  function floatCompare(bc, nm) {
+    const clsCss = c => ({"NaN": "miss", "infinity": "miss",
+      "negative zero": "compulsory", "zero": "", "subnormal": "capacity",
+      "normal": "hit"}[c] || "");
+    const clsSpan = o => `<span class="${clsCss(o.class)}">${esc(o.class)}</span>`;
+    const ev = o => o.exp_value == null ? "—" : o.exp_value;
+    const rows = [
+      ["value", `<b>${esc(bc.value)}</b>`,
+       `<b>${esc(nm.value)}</b>` + (nm.rounded ?
+        " <span class='hx'>(rounded to float32)</span>" : "")],
+      ["classification", clsSpan(bc), clsSpan(nm)],
+      ["sign", bc.sign, nm.sign],
+      ["exponent (8 bits)", `${bc.exponent} <span class='hx'>(${bc.exp_field})</span>`,
+       `${nm.exponent} <span class='hx'>(${nm.exp_field})</span>`],
+      ["unbiased exponent", ev(bc), ev(nm)],
+      ["fraction (23 bits)", bc.fraction, nm.fraction],
+      ["hex", "0x" + bc.hex, "0x" + nm.hex],
+    ];
+    let html = "<table><tr><th class=l></th>" +
+      "<th class=l>reinterpret the bits<br><span class='hx'>(bit-cast)</span></th>" +
+      "<th class=l>convert the value<br><span class='hx'>(numeric)</span></th></tr>";
+    rows.forEach(r => {
+      html += `<tr><td class=l>${r[0]}</td><td class=l>${r[1]}</td><td class=l>${r[2]}</td></tr>`;
+    });
+    html += "</table>";
+    return h("div", {class: "scrollx"}, html);
   }
 
   // ---- Chapter 8: translation ----

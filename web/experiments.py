@@ -138,7 +138,13 @@ def run_experiment(exp, raw_params):
         return exp["handler"](params)
 
     if kind == "json":
-        return {"ok": True, "data": exp["handler"](params)}
+        # A handler may reject a valid-individually but invalid-together
+        # parameter combination (e.g. a cache size that is not a multiple of
+        # line x ways). Surface that as a clean 400, not a 500.
+        try:
+            return {"ok": True, "data": exp["handler"](params)}
+        except (ValueError, KeyError) as e:
+            raise ParamError(str(e))
 
     if kind == "client":
         return {"ok": True, "data": {}}
@@ -273,8 +279,9 @@ EXPERIMENTS = [
         "title": "Data representation (exact)",
         "handler": lambda p: reuse.datarep(p["value"], int(p["width"])),
         "description": "Show a number's exact binary, hexadecimal, two's-"
-                       "complement and (for 32-bit) IEEE-754 representation, "
-                       "and its little- vs big-endian byte order.",
+                       "complement and little-/big-endian bytes, and (for "
+                       "32-bit) its IEEE-754 float TWO ways: reinterpreting the "
+                       "raw bits (bit-cast) and converting the value numerically.",
         "params": [
             {"name": "value", "type": "int", "default": -5,
              "min": -(1 << 31), "max": (1 << 31) - 1, "label": "Integer value"},
@@ -282,9 +289,14 @@ EXPERIMENTS = [
              "default": "32", "label": "Width (bits)"},
         ],
         "questions": [
-            "Enter -1 at width 8, 16, 32: why is it all ones each time?",
-            "Enter 1042284544 at width 32 and read the IEEE-754 fields - what "
-            "float is it?",
+            "Enter -5 at width 32: why is the bit-cast a NaN while the numeric "
+            "conversion is -5.0? (Look at the exponent field.)",
+            "Enter -2147483648 (INT_MIN): the bit-cast is negative zero. What "
+            "bit pattern is -0.0, and how does it differ from +0.0?",
+            "Enter 2147483647 (INT_MAX): why does the numeric conversion round? "
+            "What is the largest exactly representable 32-bit integer in float?",
+            "Try 2143289344 (NaN), 2139095040 (+Inf) and -8388608 (-Inf) and "
+            "read the classification. Try 1 for a subnormal.",
         ],
     },
     # ---- Chapter 8 ----

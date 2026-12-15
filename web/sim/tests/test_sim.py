@@ -116,10 +116,58 @@ def test_mic1():
     check("mic1 IADD is multi-micro", len(micro) == 3, len(micro))
 
 
+def test_json_safety():
+    """Every API response must be standards-compliant JSON (no NaN/Infinity),
+    and the data-representation experiment must handle IEEE-754 edge cases."""
+    print("== JSON safety / data representation ==")
+    import json
+    import reuse
+    import api
+    # the data-representation edge cases from the bug report
+    edge = {
+        "zero": (0, "zero", "zero"),
+        "neg5": (-5, "NaN", "normal"),
+        "int_min": (-2147483648, "negative zero", "normal"),
+        "int_max": (2147483647, "NaN", "normal"),
+        "nan_bits": (0x7FC00000, "NaN", "normal"),
+        "pinf_bits": (0x7F800000, "infinity", "normal"),
+        "ninf_bits": (-8388608, "infinity", "normal"),
+        "subnormal": (1, "subnormal", "normal"),
+    }
+    for name, (v, bc_cls, nm_cls) in edge.items():
+        d = reuse.datarep(v, 32)
+        check("datarep %s bitcast class" % name,
+              d["float_bitcast"]["class"] == bc_cls,
+              d["float_bitcast"]["class"])
+        check("datarep %s numeric class" % name,
+              d["float_numeric"]["class"] == nm_cls)
+        # the WHOLE response must serialise as strict JSON
+        try:
+            json.dumps(api._sanitize(d), allow_nan=False)
+            valid = True
+        except ValueError:
+            valid = False
+        check("datarep %s -> valid JSON" % name, valid)
+    # full dispatch round-trip for the original failing case
+    st, ct, body = api.dispatch("POST", "/api/run/ch5_datarep",
+                                json.dumps({"value": -5, "width": "32"}).encode())
+    check("ch5_datarep(-5) dispatch 200", st == 200)
+    check("ch5_datarep(-5) parses as JSON", bool(json.loads(body.decode())))
+    # the sanitizer converts non-finite floats to tokens, keeps finite numbers
+    s = api._sanitize({"a": float("nan"), "b": float("inf"),
+                       "c": float("-inf"), "d": 1.5, "e": [float("nan")]})
+    check("sanitize NaN->token", s["a"] == "NaN")
+    check("sanitize +Inf->token", s["b"] == "Infinity")
+    check("sanitize -Inf->token", s["c"] == "-Infinity")
+    check("sanitize finite kept", s["d"] == 1.5)
+    check("sanitize nested", s["e"][0] == "NaN")
+
+
 def main():
     test_riscv()
     test_teachsim()
     test_mic1()
+    test_json_safety()
     print("\n== RESULT: %d passed, %d failed ==" % (PASS[0], FAIL[0]))
     sys.exit(1 if FAIL[0] else 0)
 

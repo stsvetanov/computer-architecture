@@ -9,11 +9,34 @@ and returns (status_code, content_type, body_bytes).
 from __future__ import annotations
 
 import json
+import math
 import traceback
 
 import experiments
 import sim
 import cputrace
+
+
+def _sanitize(o):
+    """Make an object standards-compliant-JSON safe.
+
+    Plain json.dumps emits NaN / Infinity / -Infinity, which are NOT valid
+    JSON and make the browser's response.json() fail. Non-finite floats are
+    legitimate educational values (IEEE-754), so we PRESERVE them as explicit
+    string tokens ("NaN", "Infinity", "-Infinity") rather than dropping them.
+    Finite numbers, ints, bools, strings and None are left unchanged.
+    """
+    if isinstance(o, float):
+        if math.isnan(o):
+            return "NaN"
+        if math.isinf(o):
+            return "Infinity" if o > 0 else "-Infinity"
+        return o
+    if isinstance(o, dict):
+        return {k: _sanitize(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_sanitize(x) for x in o]
+    return o
 
 CHAPTER_TITLES = {
     1: "Introduction", 2: "Digital Logic", 3: "Microarchitecture",
@@ -26,7 +49,9 @@ CHAPTER_TITLES = {
 
 
 def _json(obj, status=200):
-    body = json.dumps(obj).encode("utf-8")
+    # allow_nan=False is a guard: after _sanitize nothing non-finite remains,
+    # so any residual would surface as a caught 500 rather than invalid JSON.
+    body = json.dumps(_sanitize(obj), allow_nan=False).encode("utf-8")
     return status, "application/json; charset=utf-8", body
 
 
