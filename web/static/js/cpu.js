@@ -2,9 +2,12 @@
 "use strict";
 
 const CpuView = (() => {
-  let steps = [], idx = 0, root = null;
+  let steps = [], idx = 0, root = null, onStep = null;
 
-  function render(container, trace) {
+  // onStepCb(step, index) is called whenever the shown cycle changes, so
+  // other views (waveform cursor, diagram) can follow.
+  function render(container, trace, onStepCb) {
+    onStep = onStepCb || null;
     steps = (trace && trace.steps) || [];
     idx = 0;
     container.innerHTML = "";
@@ -45,10 +48,12 @@ const CpuView = (() => {
     show();
   }
 
-  function go(i) {
+  function go(i, quiet) {
+    if (!steps.length) return;
     idx = Math.max(0, Math.min(steps.length - 1, i));
     root.querySelector("#cpu-range").value = idx;
     show();
+    if (onStep && !quiet) onStep(steps[idx], idx);
   }
 
   function cell(label, val, changed) {
@@ -100,5 +105,5 @@ const CpuView = (() => {
     return `<span class="${on ? "on" : ""}">${name}</span>`;
   }
 
-  return {render};
+  return {render, go};
 })();

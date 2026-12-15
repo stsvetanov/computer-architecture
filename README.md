@@ -53,10 +53,10 @@ Then open **<http://localhost:8000>** in your browser. Stop the server with
 > **[docs/SETUP.md](docs/SETUP.md)**.
 
 <p align="center">
-  <img src="docs/images/hero.png" alt="Browser-based interactive waveform viewer" width="920">
+  <img src="docs/images/hero.png" alt="Linked block diagram, VHDL source and waveform of the Hack ALU" width="920">
 </p>
 
-<p align="center"><em>The built-in <a href="#interactive-web-laboratory">Interactive Web Laboratory</a> runs the repository's own GHDL simulations, benchmarks and models and visualises them in the browser — here the VHDL waveform viewer, a headless alternative to GTKWave.</em></p>
+<p align="center"><em>The built-in <a href="#interactive-web-laboratory">Interactive Web Laboratory</a> runs the repository's own GHDL simulations, benchmarks and models and visualises them in the browser — here the Hack ALU as a block diagram, its VHDL source and its GHDL waveform, with one signal selected in all three.</em></p>
 
 ## Contents
 
@@ -87,6 +87,18 @@ as a standalone learning resource, not just a way to run programs. All
 screenshots and animations below are captured from the live interface (see
 [`docs/capture`](docs/capture) for the regeneration scripts).
 
+### See the circuit, the HDL and the waveform together
+
+For every Chapter 2–3 chip — from a NAND gate to the Hack CPU — the laboratory
+shows three linked views of the same design: a **block diagram** generated from
+the VHDL sources, the **HDL code**, and the **waveform** from GHDL. Click a wire,
+a block, a waveform row or a name in the source and the other views highlight
+the same thing: who drives the signal, who reads it, and its value at the time
+cursor. Double-click a block to look inside it (computer → CPU → ALU, or
+adder → full adder → half adder → XOR → NAND) and go back up again.
+
+<p align="center"><img src="docs/gifs/linked.gif" alt="Linked diagram, HDL code and waveform views" width="820"></p>
+
 ### Explore VHDL waveforms in the browser
 
 A headless replacement for GTKWave: run any Chapter 2–3 testbench in GHDL and
@@ -99,7 +111,8 @@ hex radix, zoom, pan and a time cursor.
 
 Run a real program on the Hack CPU and step through the recorded simulation
 trace: program counter, disassembled instruction, A/D registers, ALU output,
-control signals and data-memory writes.
+control signals and data-memory writes. The CPU's datapath diagram shows the
+values on every wire for the selected cycle.
 
 <p align="center"><img src="docs/gifs/cpu-step.gif" alt="Cycle-by-cycle Hack CPU execution" width="760"></p>
 

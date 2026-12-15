@@ -1,6 +1,7 @@
 // capture.js - take real screenshots of every experiment in the CA web UI.
 //
 //   node capture.js          (server must be running; see docs/capture/README.md)
+//   node capture.js hero ch2_waveform     only the named images
 //
 // Writes PNGs to docs/images/.
 "use strict";
@@ -11,7 +12,12 @@ const L = require("./lib");
 
 // Each experiment, with the parameters to set and any post-run interaction.
 const SHOTS = [
-  {id: "ch2_waveform", params: {tb: "tb_alu"}},
+  // inside the ALU: the wire 'fres' selected in diagram, code and waveform
+  {id: "ch2_waveform", params: {tb: "tb_alu"}, after: async (p) => {
+      await L.drill(p, "dut");
+      await L.setCursor(p, 0.55);
+      await L.clickWire(p, "fres");
+    }},
   {id: "ch2_logic", client: true, before: async (p) => {
       await p.evaluate(() => {
         ["lg-a", "lg-b"].forEach((i) => {
@@ -21,13 +27,20 @@ const SHOTS = [
       });
     }},
   {id: "ch3_cpu", params: {tb: "tb_add"}, after: async (p) => {
+      await L.drill(p, "dut", "cpu");     // the diagram shows this step's values
       await p.evaluate(() => {
         const r = document.getElementById("cpu-range");
         r.value = "4"; r.dispatchEvent(new Event("input", {bubbles: true}));
       });
       await p.waitForTimeout(150);
     }},
-  {id: "ch3_waveform", params: {tb: "tb_sum"}},
+  // the CPU datapath with the jump decision selected
+  {id: "ch3_waveform", params: {tb: "tb_sum"}, after: async (p) => {
+      await L.drill(p, "dut", "cpu");
+      await L.setCursor(p, 0.4);
+      await L.clickWire(p, "jump");
+      await L.tab(p, "diagram");
+    }},
   {id: "ch4_cache", params: {size: 2048, line: 64, ways: 4,
       pattern: "sequential", n: 256}},
   {id: "ch5_datarep", params: {value: 1042284544, width: "32"}},
@@ -74,14 +87,24 @@ async function simShot(page, arch, file, micro) {
   const browser = await chromium.launch();
   const page = await L.openApp(browser);
 
-  // Hero: full window on the waveform experiment.
-  await L.select(page, "ch2_waveform");
-  await L.setParams(page, {tb: "tb_alu"});
-  await L.run(page);
-  await page.screenshot({path: path.join(L.IMAGES, "hero.png")});
-  console.log("  wrote hero.png");
+  // Hero: the linked diagram / HDL code / waveform view of the ALU.
+  if (L.wanted("hero")) {
+    await page.setViewportSize({width: 1600, height: 1010});
+    await L.select(page, "ch2_waveform");
+    await L.setParams(page, {tb: "tb_alu"});
+    await L.run(page);
+    await L.drill(page, "dut");
+    await L.setCursor(page, 0.55);
+    await L.clickWire(page, "fres");
+    await page.$eval(".lab", (el) => el.scrollIntoView());
+    await page.waitForTimeout(200);
+    await page.screenshot({path: path.join(L.IMAGES, "hero.png")});
+    console.log("  wrote hero.png");
+    await page.setViewportSize({width: 1360, height: 940});
+  }
 
   for (const s of SHOTS) {
+    if (!L.wanted(s.id)) continue;
     console.log("experiment:", s.id);
     await L.select(page, s.id);
     if (s.params) await L.setParams(page, s.params);
@@ -95,6 +118,8 @@ async function simShot(page, arch, file, micro) {
     if (s.after) await s.after(page);
     await shoot(page, s.id, s.id + ".png");
   }
+
+  if (process.argv.length > 2) { await browser.close(); console.log("done."); return; }
 
   // One error-handling screenshot: parameter out of range -> HTTP 400.
   console.log("experiment: ch4_cache (error state)");

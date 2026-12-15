@@ -57,4 +57,46 @@ async function run(page, timeout = 120000) {
   });
 }
 
-module.exports = {BASE, IMAGES, GIFS, openApp, select, setParams, run};
+// ---- linked Waveform / Diagram / HDL Code views (Chapters 2-3) ----
+
+// Open sub-blocks of the diagram one after the other, e.g. drill(page, "dut", "cpu").
+async function drill(page, ...ids) {
+  // the lab remembers where you were: start from the testbench level
+  const root = page.locator("button.lab-crumb").first();
+  if (await root.count()) { await root.click(); await page.waitForTimeout(200); }
+  for (const id of ids) {
+    await page.dblclick(`.dg-node[data-node="${id}"] .title`);
+    await page.waitForTimeout(200);
+  }
+}
+
+// Click the middle of a wire in the diagram (selects that signal everywhere).
+async function clickWire(page, net) {
+  const pt = await page.evaluate((net) => {
+    const p = document.querySelector(`.dg-edge[data-net="${net}"] path.wire`);
+    p.scrollIntoView({block: "center", inline: "center"});
+    const q = p.getPointAtLength(p.getTotalLength() / 2), m = p.getScreenCTM();
+    return {x: q.x * m.a + m.e, y: q.y * m.d + m.f};
+  }, net);
+  await page.mouse.click(pt.x, pt.y);
+  await page.waitForTimeout(200);
+  // show the diagram from its left edge (the inputs) again
+  await page.$$eval(".dg-wrap", (l) => l.forEach((w) => { w.scrollLeft = 0; }));
+}
+
+// Place the waveform's time cursor at a fraction (0..1) of the plotted width.
+async function setCursor(page, fraction) {
+  const c = page.locator(".wave-wrap canvas");
+  await c.scrollIntoViewIfNeeded();
+  const b = await c.boundingBox();
+  await page.mouse.click(b.x + 170 + (b.width - 170) * fraction, b.y + 12);
+  await page.waitForTimeout(200);
+}
+
+const tab = (page, id) => page.click(`.lab-tab[data-tab="${id}"]`);
+
+// Names given on the command line select what to (re)generate; none = all.
+const wanted = (name) => process.argv.length <= 2 || process.argv.slice(2).includes(name);
+
+module.exports = {BASE, IMAGES, GIFS, openApp, select, setParams, run,
+                  drill, clickWire, setCursor, tab, wanted};

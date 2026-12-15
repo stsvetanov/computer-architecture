@@ -139,6 +139,7 @@ def build_cpu_trace(vcd_data, max_steps=400):
 
         steps.append({
             "cycle": cyc,
+            "time": t - 1,          # VCD time just before the clock edge
             "pc": pc,
             "instruction": instr,
             "asm": hack_disasm(instr),

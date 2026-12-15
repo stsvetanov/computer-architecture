@@ -48,7 +48,7 @@ def _parse_timescale(tokens):
     return int(num or "1") * mult
 
 
-def parse_vcd(path, max_signals=256, max_changes_per_signal=20000):
+def parse_vcd(path, max_signals=400, max_changes_per_signal=20000):
     """Parse a VCD file into a dict (see module docstring).
 
     The limits keep the JSON payload bounded for the browser; if a signal has
@@ -63,6 +63,7 @@ def parse_vcd(path, max_signals=256, max_changes_per_signal=20000):
     widths = {}           # vcd id -> width
     truncated = set()
     end_time = 0
+    total_signals = 0
 
     in_defs = True
     with open(path, "r", errors="replace") as f:
@@ -110,12 +111,18 @@ def parse_vcd(path, max_signals=256, max_changes_per_signal=20000):
                         widths[vid] = size
                 elif kw == "$enddefinitions":
                     in_defs = False
+                    total_signals = len(signals)
                     if len(signals) > max_signals:
-                        # keep only the first max_signals to bound payload
-                        drop = {s["id"] for s in signals[max_signals:]}
-                        for d in drop:
-                            changes.pop(d, None)
-                        del signals[max_signals:]
+                        # Bound the payload. Keep the signals nearest the top
+                        # of the hierarchy (a deep design such as add16 has
+                        # thousands of gate-level wires), in file order.
+                        by_depth = sorted(signals,
+                                          key=lambda s: s["path"].count("/"))
+                        keep = {s["id"] for s in by_depth[:max_signals]}
+                        for s in signals:
+                            if s["id"] not in keep:
+                                changes.pop(s["id"], None)
+                        signals[:] = [s for s in signals if s["id"] in keep]
                 continue
 
             # ---- value-change section ----
@@ -154,6 +161,7 @@ def parse_vcd(path, max_signals=256, max_changes_per_signal=20000):
         s["truncated"] = s["id"] in truncated
 
     return {
+        "total_signals": total_signals,
         "timescale_fs": timescale_fs,
         "end_time": end_time,
         "signals": signals,

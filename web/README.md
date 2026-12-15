@@ -18,6 +18,12 @@ results are labelled **real** (an actual simulation/measurement) or **model**
 - **VHDL waveforms (Ch 2–3).** Pick a testbench, run it in GHDL, and view the
   VCD in an interactive canvas: digital signals and multi-bit buses, binary/
   decimal/hex radix, zoom, pan, and a time cursor. A GTKWave replacement.
+- **Linked diagram, HDL code and waveform (Ch 2–3).** Every VHDL component
+  (gates, mux/dmux, adders, ALU, flip-flop, registers, PC, RAM/ROM, the Hack
+  CPU and the complete computer) has a block diagram generated from its
+  source. Selecting a signal or block in any view highlights it in the others,
+  explains what drives it and what it means, and shows its value at the time
+  cursor. Double-click a block to open the component inside it.
 - **Hack CPU, step by step (Ch 3).** Run a real program and step through the
   recorded trace: program counter, disassembled instruction, A/D registers,
   ALU output, control signals, and data-memory writes.
@@ -45,6 +51,9 @@ web/
 ├── runner.py        safe subprocess execution (timeout + resource limits)
 ├── vcd.py           VCD waveform parser
 ├── cputrace.py      builds the Hack CPU step trace from a VCD
+├── hdl.py           reads the VHDL sources into a structural model
+│                    (entities, ports, signals, instances, assignments)
+├── hdl_notes.py     hand-written explanations of the components and signals
 ├── reuse.py         imports and calls the existing chapter modules
 ├── osmodels.py      pipeline / scheduler / memory / paging models
 ├── sim/             the multi-architecture processor simulator
@@ -54,8 +63,10 @@ web/
 │   ├── mic1.py      Mic-1 microarchitecture running IJVM microcode
 │   ├── hack.py      Hack metadata (executed via the VHDL pipeline)
 │   └── tests/       automated tests for every architecture
+├── tests/           tests for the server backends and the VHDL model
 ├── requirements.txt Flask (optional)
-└── static/          index.html, css/, js/ (wave.js, cpu.js, viz.js, sim.js, app.js)
+└── static/          index.html, css/, js/ (wave.js, cpu.js, hdl.js, viz.js,
+                     sim.js, app.js)
 ```
 
 ## Multi-architecture processor simulator
@@ -86,7 +97,34 @@ Run the automated tests with:
 ```bash
 python3 web/sim/tests/test_sim.py     # the architecture simulators
 python3 web/tests/test_server.py      # both server backends (Flask + stdlib)
+python3 web/tests/test_hdl.py         # the VHDL structure model and its links
 ```
+
+## Diagram and HDL code views
+
+The Chapter 2–3 VHDL experiments open in a small laboratory with the tabs
+**Linked view**, **Waveform**, **Diagram**, **HDL Code**, **Signals** and
+**Theory** (plus **CPU steps** for the step-by-step experiment).
+
+- `hdl.py` parses the subset of VHDL used in this repository (entities, ports,
+  signals, direct entity instantiation, concurrent assignments, processes and
+  `for ... generate`) and serves the result as `GET /api/hdl`. It is a reader
+  for these teaching sources, not a general VHDL front end.
+- `static/js/hdl.js` lays the blocks out automatically, left to right in the
+  direction of signal flow. Feedback wires run in lanes below the blocks. A
+  design that reads better in two rows (the CPU) gives a grid in its
+  `"layout"` note.
+- The diagram and the waveform are linked by name: GHDL writes each signal to
+  the VCD under its instance path (`tb_sum/dut/cpu/a_reg/q`), which is exactly
+  the path you follow by opening blocks in the diagram.
+- The diagram and the code are linked by line number: every block remembers
+  the source lines of its statement.
+
+The descriptions shown in the inspector live in `hdl_notes.py`. When you
+change a VHDL file the diagram follows automatically; `test_hdl.py` fails if a
+note still refers to a signal or block that no longer exists. A component no
+testbench uses (for example `bit_reg`) can be opened from the
+**All components…** list; it has no waveform values.
 
 To add an architecture, subclass `Architecture` in a new `sim/<name>.py`, decorate
 it with `@register`, and import it in `sim/__init__.py` — the UI and API pick it
@@ -180,7 +218,9 @@ interface; use SSH forwarding for remote access.
 2. Read the description (and whether it is **real** or a **model**).
 3. Set the parameters and press **Run**.
 4. Explore the result: drag/zoom the waveform, step the CPU, read the tables
-   and charts.
+   and charts. In the VHDL experiments, click a wire, block, waveform row or
+   source line to highlight it in the other views, and double-click a block
+   to look inside.
 5. Work through the **Questions for students** at the bottom; the raw
    simulation/execution **log** is available in a collapsible panel.
 

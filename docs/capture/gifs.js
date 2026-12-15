@@ -1,6 +1,8 @@
 // gifs.js - record short animated GIFs of interactive features.
 //
 //   node gifs.js             (server must be running)
+//   node gifs.js linked cpu  only the named GIFs
+//                            (linked, waveform, cpu, cache, simulator)
 //
 // Captures viewport frames with Playwright and encodes them to GIF with gifenc
 // (pure JS; no ffmpeg/ImageMagick needed). Writes to docs/gifs/.
@@ -39,6 +41,7 @@ async function waveformGif(page) {
   await L.select(page, "ch2_waveform");
   await L.setParams(page, {tb: "tb_alu"});
   await L.run(page);
+  await L.tab(page, "wave");
   await scrollTo(page, ".wave-wrap");
   const frames = [];
   frames.push(await snap(page));                       // initial (hex)
@@ -61,12 +64,38 @@ async function waveformGif(page) {
   encodeGif(frames, path.join(L.GIFS, "waveform.gif"), 1100);
 }
 
+// Diagram <-> HDL code <-> waveform: open the ALU, select a wire, move the
+// time cursor, then look inside the CPU.
+async function linkedGif(page) {
+  console.log("gif: linked views");
+  await page.setViewportSize({width: 1560, height: 900});
+  await L.select(page, "ch2_waveform");
+  await L.setParams(page, {tb: "tb_alu"});
+  await L.run(page);
+  await scrollTo(page, ".lab-tabs");
+  await page.$eval(".lab", (el) => el.scrollIntoView());
+  const frames = [];
+  const shot = async () => { await page.waitForTimeout(200); frames.push(await snap(page)); };
+  const top = () => page.$eval(".lab", (el) => el.scrollIntoView());
+  await shot();                                        // testbench level
+  await page.click('.dg-node[data-node="dut"] .title'); await shot();   // block selected
+  await L.drill(page, "dut"); await top(); await shot();                // inside the ALU
+  await L.clickWire(page, "x2"); await top(); await shot();             // wire -> code + waveform
+  await L.clickWire(page, "fres"); await top(); await shot();
+  for (const f of [0.15, 0.4, 0.65, 0.9]) { await L.setCursor(page, f); await top(); await shot(); }
+  await page.click('.dg-node[data-node="=zr"] .title'); await top(); await shot();   // block -> code
+  encodeGif(frames, path.join(L.GIFS, "linked.gif"), 1500);
+  await page.setViewportSize({width: 1120, height: 720});
+}
+
 async function cpuGif(page) {
   console.log("gif: cpu");
+  await page.setViewportSize({width: 1560, height: 900});
   await L.select(page, "ch3_cpu");
   await L.setParams(page, {tb: "tb_add"});
   await L.run(page);
-  await scrollTo(page, "#cpu-grid");
+  await L.drill(page, "dut", "cpu");       // the datapath shows each step's values
+  await page.$eval(".lab-panels", (el) => el.scrollIntoView());
   const frames = [];
   for (let step = 0; step <= 6; step++) {
     await page.evaluate((s) => {
@@ -76,7 +105,8 @@ async function cpuGif(page) {
     await page.waitForTimeout(150);
     frames.push(await snap(page));
   }
-  encodeGif(frames, path.join(L.GIFS, "cpu-step.gif"), 900);
+  encodeGif(frames, path.join(L.GIFS, "cpu-step.gif"), 1100);
+  await page.setViewportSize({width: 1120, height: 720});
 }
 
 async function cacheGif(page) {
@@ -127,10 +157,11 @@ async function simGif(page) {
   fs.mkdirSync(L.GIFS, {recursive: true});
   const browser = await chromium.launch();
   const page = await L.openApp(browser, {width: 1120, height: 720}, 1);
-  await waveformGif(page);
-  await cpuGif(page);
-  await cacheGif(page);
-  await simGif(page);
+  if (L.wanted("linked")) await linkedGif(page);
+  if (L.wanted("waveform")) await waveformGif(page);
+  if (L.wanted("cpu")) await cpuGif(page);
+  if (L.wanted("cache")) await cacheGif(page);
+  if (L.wanted("simulator")) await simGif(page);
   await browser.close();
   console.log("done.");
 })().catch((e) => { console.error(e); process.exit(1); });

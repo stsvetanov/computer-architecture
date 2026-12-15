@@ -197,3 +197,168 @@ table.pipe th.pf { color: var(--bad); }
 .cmp-btn { margin-top: 8px; background: var(--panel2); color: var(--ink);
   border: 1px solid var(--line); font-size: 13px; font-weight: 500; }
 #sim-compare-out { margin-top: 6px; }
+
+/* ---- linked Waveform / Diagram / HDL Code / Signals / Theory lab (hdl.js) ---- */
+main.wide { max-width: 1720px; }
+.lab { margin-top: 6px; }
+.lab button { background: var(--panel2); color: var(--ink); border: 1px solid var(--line);
+  font-weight: 500; font-size: 13px; padding: 5px 10px; }
+.lab-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.lab .lab-tab { border-radius: 7px 7px 0 0; border-bottom: 0; padding: 7px 14px;
+  color: var(--muted); background: none; }
+.lab .lab-tab.active { background: var(--panel); color: var(--ink);
+  box-shadow: inset 0 2px 0 var(--accent); }
+
+.lab-scope { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
+  padding: 10px 0 6px; }
+.lab-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.lab-crumb { font-family: var(--mono); font-size: 13px; padding: 4px 9px;
+  border-radius: 6px; border: 1px solid var(--line); display: inline-block; }
+.lab-crumb small { color: var(--muted); margin-left: 6px; font-size: 11px; }
+.lab-crumb.here { border-color: var(--accent); background: #16233a; }
+.lab-sep { color: var(--muted); }
+.lab-gen { background: var(--panel2); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 6px; padding: 3px 4px; font: 12px var(--mono); }
+.lab-enttitle { font-size: 14px; }
+
+.lab-inspect { display: flex; gap: 14px; align-items: flex-start; justify-content: space-between;
+  background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--warn);
+  border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-size: 13.5px;
+  /* fixed height: selecting something must not move the diagram under the mouse */
+  height: 148px; overflow: auto; resize: vertical; }
+.insp-main { flex: 1; min-width: 0; }
+.insp-title { font-weight: 600; margin-bottom: 2px; }
+.insp-title code, .insp-main code { font-family: var(--mono); color: var(--warn); }
+.insp-title .tag { margin-left: 6px; font-weight: 400; }
+.insp-title .tag.val { color: var(--good); border-color: var(--good); font-family: var(--mono); }
+.insp-how { color: var(--muted); margin-top: 3px; }
+.insp-row { margin-top: 5px; }
+.insp-code { margin: 4px 0 0; padding: 6px 10px; background: #0b0d12; border: 1px solid var(--line);
+  border-radius: 6px; max-height: 170px; white-space: pre; overflow: auto; }
+.insp-actions { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }
+.lab .chip { font-family: var(--mono); font-size: 12px; padding: 2px 8px; margin: 0 4px 3px 0;
+  border-radius: 10px; }
+.lab span.chip { display: inline-block; border: 1px dashed var(--line); color: var(--muted); }
+.lab .chip.up { border-color: var(--accent); color: var(--accent); }
+.lab .chip:hover, .lab .mini:hover { border-color: var(--warn); }
+
+.lab-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 12px 12px; min-width: 0; }
+.lab-ptitle { font-size: 12px; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--accent); margin: 0 0 8px; }
+.lab-empty { color: var(--muted); padding: 18px 4px; }
+.lab-panels[data-tab="steps"] .lab-panel:not(.p-steps),
+.lab-panels[data-tab="wave"] .lab-panel:not(.p-wave),
+.lab-panels[data-tab="diagram"] .lab-panel:not(.p-diagram),
+.lab-panels[data-tab="code"] .lab-panel:not(.p-code),
+.lab-panels[data-tab="signals"] .lab-panel:not(.p-signals),
+.lab-panels[data-tab="theory"] .lab-panel:not(.p-theory),
+.lab-panels[data-tab="linked"] .p-signals,
+.lab-panels[data-tab="linked"] .p-theory { display: none; }
+.lab-panels[data-tab="linked"] { display: grid; gap: 10px;
+  grid-template-columns: minmax(0, 1fr); }
+/* the linked view of a CPU run starts with the step control: stepping moves
+   the time cursor, so the diagram below shows that cycle's values */
+.lab-panels[data-tab="linked"] .p-steps { order: 0; grid-column: 1 / -1; }
+.lab-panels[data-tab="linked"] .p-diagram { order: 1; }
+.lab-panels[data-tab="linked"] .p-code { order: 2; }
+.lab-panels[data-tab="linked"] .p-wave { order: 3; }
+@media (min-width: 1500px) {
+  .lab-panels[data-tab="linked"] { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .lab-panels[data-tab="linked"] .p-wave { grid-column: 1 / -1; }
+}
+.lab-panels[data-tab="linked"] .code { max-height: 430px; }
+.lab-panels[data-tab="linked"] .dg-wrap { max-height: 520px; }
+.lab-panels[data-tab="linked"] .signal-pick { max-height: 74px; }
+
+/* diagram */
+.dg-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+.dg-legend { color: var(--muted); font-size: 12px; margin-left: 8px; }
+.dg-legend .lg { display: inline-block; width: 14px; height: 10px; border-radius: 3px;
+  margin: 0 5px 0 12px; border: 1.5px solid; vertical-align: -1px; }
+.lg-inst { border-color: #5aa9ff; } .lg-logic { border-color: #7ad1a8; border-radius: 6px !important; }
+.lg-clk { border-color: #c79bff; } .lg-on { border: 0 !important; height: 3px !important; background: #7dffb0; vertical-align: 3px !important; }
+.dg-wrap { overflow: auto; background: #0b0d12; border: 1px solid var(--line); border-radius: 6px; }
+svg.dg { display: block; margin: 0 auto; font-family: var(--mono); font-size: 11px; user-select: none; }
+.dg-frame { fill: #10131b; stroke: #343b4b; stroke-dasharray: 5 4; }
+.dg-frametitle { fill: #6b7585; font-size: 11px; }
+.dg-edge { cursor: pointer; }
+.dg-edge .wire { fill: none; stroke: #6f7b90; stroke-width: 1.4; }
+.dg-edge.bus .wire { stroke-width: 2.6; stroke: #5f7fae; }
+.dg-edge .hit { fill: none; stroke: transparent; stroke-width: 11; }
+.dg-edge.on .wire { stroke: #7dffb0; }
+.dg-edge.off .wire { stroke: #4d5a6c; }
+.dg-edge:hover .wire { stroke: #fff; }
+.dg-edge.rel .wire { stroke: #d9a15c; }
+.dg-edge.sel .wire { stroke: var(--warn); stroke-width: 3.2; }
+.dg-edge .stubend { fill: #0b0d12; stroke: #8fa3c4; stroke-width: 1.3; }
+.dg-edge.sel .stubend { fill: var(--warn); stroke: var(--warn); }
+.dg-stublabel { fill: #8fa3c4; font-size: 10.5px; }
+.dg-edge.sel .dg-stublabel { fill: var(--warn); font-weight: 700; }
+.lg-stub { border-radius: 50% !important; width: 8px !important; height: 8px !important; border-color: #8fa3c4; }
+.dg-netlabel { fill: #9aa3b2; cursor: pointer; paint-order: stroke; stroke: #0b0d12; stroke-width: 3px; }
+.dg-netlabel.sel { fill: var(--warn); font-weight: 700; }
+.dg-netlabel.live, .dg-node .pname.live { fill: #7dffb0; }
+.dg-slice { fill: #6b7585; font-size: 10px; paint-order: stroke; stroke: #0b0d12; stroke-width: 3px; }
+.dg-node { cursor: pointer; }
+.dg-node .box { fill: #1b2130; stroke: #7ad1a8; stroke-width: 1.5; }
+.dg-node.k-instance .box { fill: #172236; stroke: #5aa9ff; }
+.dg-node.clocked .box { stroke: #c79bff; }
+.dg-node.k-process:not(.clocked) .box { stroke: #9aa3b2; stroke-dasharray: 4 3; }
+.dg-node.minor .box { fill: #151922; stroke: #55607a; }
+.dg-node.k-port .box { fill: #1d2a22; stroke: #7ad1a8; }
+.dg-node.k-port.out .box { fill: #2a2319; stroke: #ffb86b; }
+.dg-node.k-port.k-generic .box { fill: #1e222c; stroke: #9aa3b2; stroke-dasharray: 3 3; }
+.dg-node .title { fill: var(--ink); font-size: 12px; font-weight: 600; }
+.dg-node .sub { fill: #5aa9ff; font-size: 10.5px; }
+.dg-node .pname { fill: var(--ink); }
+.dg-node .clk { fill: none; stroke: #c79bff; stroke-width: 1.4; }
+.dg-node .pin circle { fill: #0b0d12; stroke: #8792a6; }
+.dg-node .pin text { fill: #9aa3b2; font-size: 10.5px; }
+.dg-node .pin.sel circle { fill: var(--warn); stroke: var(--warn); }
+.dg-node .pin.sel text { fill: var(--warn); }
+.dg-node .open rect { fill: #24406a; stroke: #5aa9ff; }
+.dg-node .open path { stroke: #cfe0ff; stroke-width: 1.5; }
+.dg-node .open:hover rect { fill: #5aa9ff; }
+.dg-node:hover .box { filter: brightness(1.35); }
+.dg-node.sel .box { stroke: var(--warn); stroke-width: 2.6; }
+
+/* HDL code */
+.code-bar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+  font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.code-file { font-family: var(--mono); }
+.code-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+  margin: 0 4px 0 10px; vertical-align: -1px; }
+.code, .insp-code, svg.dg { font-variant-ligatures: none; }
+.code { font-family: var(--mono); font-size: 12.5px; line-height: 1.5; background: #0b0d12;
+  border: 1px solid var(--line); border-radius: 6px; overflow: auto; max-height: 640px;
+  padding: 6px 0; position: relative; }
+.cl { display: flex; white-space: pre; cursor: pointer; border-left: 3px solid transparent; }
+.cl:hover { background: #151a24; }
+.cl .ln { flex: 0 0 38px; text-align: right; color: #556070; user-select: none; }
+.cl .fd { flex: 0 0 18px; text-align: center; color: var(--accent); user-select: none; }
+.cl .tx { padding-right: 12px; }
+.cl.folded .tx { color: var(--muted); font-style: italic; }
+.cl .kw { color: #c79bff; } .cl .cm { color: #62708a; }
+.cl .nid { color: #a9c7ee; border-radius: 3px; }
+.cl .nid:hover { background: #24406a; }
+.cl .nid.cur { background: var(--warn); color: #1a1205; font-weight: 700; }
+.hl-decl { background: rgba(90,169,255,.16); border-left-color: #5aa9ff !important; }
+.hl-drive { background: rgba(255,184,107,.18); border-left-color: var(--warn) !important; }
+.hl-use { background: rgba(122,209,168,.10); border-left-color: #4f8f74 !important; }
+.hl-node { background: rgba(255,184,107,.14); border-left-color: var(--warn) !important; }
+.code-legend i.hl-decl { background: #5aa9ff; } .code-legend i.hl-drive, .code-legend i.hl-node { background: var(--warn); }
+.code-legend i.hl-use { background: #4f8f74; }
+
+/* signals table + theory */
+.sig-table { width: 100%; }
+.sig-table tr[data-net] { cursor: pointer; }
+.sig-table tr[data-net]:hover td { background: #151a24; }
+.sig-table tr.cur td { background: rgba(255,184,107,.16); }
+.sig-table code { font-family: var(--mono); color: #a9c7ee; }
+.sig-table td.wrap { color: var(--muted); min-width: 220px; }
+.p-theory h4 { font-size: 13px; margin: 14px 0 4px; color: var(--accent); }
+.p-theory p { color: var(--muted); max-width: 84ch; margin: 4px 0; }
+.p-theory code { font-family: var(--mono); color: var(--warn); }
+.theory-comp { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.lab-lib { max-width: 170px; }

@@ -15,6 +15,7 @@ import traceback
 import experiments
 import sim
 import cputrace
+import hdl
 
 
 def _sanitize(o):
@@ -121,6 +122,10 @@ def dispatch(method, path, body_bytes):
             except experiments.ParamError as e:
                 return _json({"ok": False, "error": str(e)}, 400)
             return _json(result)
+
+        # ---- structure of the VHDL components (diagram + source views) ----
+        if path == "/api/hdl" and method == "GET":
+            return _json(hdl.design())
 
         # ---- multi-architecture processor simulator ----
         if path == "/api/arch/list" and method == "GET":

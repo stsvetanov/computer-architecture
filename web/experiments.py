@@ -132,7 +132,8 @@ def run_experiment(exp, raw_params):
         trace = cputrace.build_cpu_trace(data) if data else {"steps": []}
         return {"ok": res["ok"], "timed_out": res["timed_out"],
                 "log": (res["stdout"] + "\n" + res["stderr"]).strip(),
-                "duration": res["duration"], "trace": trace, "tb": tb}
+                "duration": res["duration"], "trace": trace, "vcd": data,
+                "tb": tb}
 
     if kind == "proc":
         return exp["handler"](params)
@@ -180,7 +181,7 @@ def _matmul(params):
 EXPERIMENTS = [
     # ---- Chapter 2 ----
     {
-        "id": "ch2_waveform", "chapter": 2, "kind": "vcd",
+        "id": "ch2_waveform", "chapter": 2, "kind": "vcd", "hdl": True,
         "title": "Digital-logic waveforms (GHDL)",
         "dir": CH2_DIR, "sources": CH2_SOURCES,
         "description": "Run a Chapter 2 VHDL testbench in GHDL and view the "
@@ -213,7 +214,7 @@ EXPERIMENTS = [
     },
     # ---- Chapter 3 ----
     {
-        "id": "ch3_cpu", "chapter": 3, "kind": "cpu",
+        "id": "ch3_cpu", "chapter": 3, "kind": "cpu", "hdl": True,
         "title": "Hack CPU step-by-step (real trace)",
         "dir": CH3_DIR, "sources": CH3_SOURCES,
         "description": "Run a real program on the Hack CPU in GHDL and step "
@@ -230,7 +231,7 @@ EXPERIMENTS = [
         ],
     },
     {
-        "id": "ch3_waveform", "chapter": 3, "kind": "vcd",
+        "id": "ch3_waveform", "chapter": 3, "kind": "vcd", "hdl": True,
         "title": "CPU waveforms (GHDL)",
         "dir": CH3_DIR, "sources": CH3_SOURCES,
         "description": "The same CPU programs as raw waveforms: inspect pc, "
@@ -508,10 +509,72 @@ BY_ID = {e["id"]: e for e in EXPERIMENTS}
 # Concise theoretical background shown in an expandable panel for each
 # experiment (learning objectives / background / what to observe / how to
 # interpret / references). Exercises are the per-experiment "questions".
+_HDL_MAP = (
+    "Every box in the diagram is one concurrent statement of the VHDL "
+    "architecture, and every wire is a port or a signal. An instance "
+    "('label : entity work.X port map (...)') is a sub-block you can open; "
+    "its port map lists which wire connects to which pin. A concurrent "
+    "assignment ('y <= ...') is a piece of combinational logic. A process "
+    "with rising_edge(clk) is storage. The order of the statements in the "
+    "file does not matter - they all run in parallel, like real hardware. "
+    "Select a block or wire to see its lines highlighted in the HDL Code "
+    "view.")
+_WAVE_LINK = (
+    "GHDL records every port and internal signal of every instance, so each "
+    "wire in the diagram has its own row in the waveform. Click a wire to "
+    "highlight its row; click a row to find the wire. Place the time cursor "
+    "and the diagram shows each wire's value at that instant, so you can "
+    "follow a change from the inputs through the internal signals to the "
+    "outputs.")
+
+_CPU_STRUCTURE = (
+    "Three levels. The computer wires a ROM (the program), the CPU and a RAM "
+    "(the data). The CPU is built from Chapter 2 chips: two reg16 registers "
+    "(A and D), the ALU and the program counter (pc16). The only new logic "
+    "is the decoder: a handful of assignments that turn instruction bits "
+    "into control signals (is_c, load_a, load_d, writeM, jump, load_pc, "
+    "inc_pc) and three multiplexers that steer data (a_in, alu_y, and the "
+    "PC's load/increment choice). Open CPU, then ALU or a register, to go "
+    "down to the Chapter 2 level.")
+_CPU_PROPAGATION = (
+    "Within one clock cycle everything between the registers is "
+    "combinational: pc selects an instruction in the ROM; the instruction "
+    "bits set the ALU function and the control signals; A selects a RAM "
+    "word (inM); the ALU computes; the jump logic compares the ALU flags "
+    "with the jump bits. On the next rising edge the enabled registers "
+    "(A, D), the RAM and the PC store their new values together, which "
+    "starts the next cycle. Reading the diagram left to right follows this "
+    "flow; the wires that return to the left are the feedback paths through "
+    "the registers.")
+
 THEORY = {
     "ch2_waveform": {
         "objectives": ["Read a digital waveform: levels, edges and multi-bit buses.",
-                       "Relate the ALU control bits to the operation performed."],
+                       "Relate the ALU control bits to the operation performed.",
+                       "Connect three views of one circuit: its waveform, "
+                       "its block diagram and its VHDL source.",
+                       "Follow the hierarchy from a chip down to NAND gates."],
+        "structure": "Each chip is built from simpler chips: NAND -> NOT / "
+                     "AND / OR / XOR -> multiplexers and adders -> the ALU; "
+                     "a flip-flop -> registers -> the program counter and "
+                     "RAM. The diagram shows one level at a time: the chip's "
+                     "ports on the left (inputs) and right (outputs), its "
+                     "sub-blocks, and the internal wires between them. "
+                     "Double-click a sub-block to open it, and use the path "
+                     "bar to go back up. The top level is the testbench, "
+                     "which contains the chips under test and a stimulus "
+                     "process.",
+        "propagation": "Combinational chips (gates, mux, adders, ALU) have "
+                       "no memory: an input change flows left to right "
+                       "through the blocks and the outputs follow at once "
+                       "(this simulation has no gate delays). In add16 the "
+                       "carry passes through all sixteen full adders - the "
+                       "longest path. Sequential chips (dff, registers, PC, "
+                       "RAM) change only on the rising clock edge: the "
+                       "clocked process samples its inputs at the edge and "
+                       "holds the result until the next one.",
+        "hdl_map": _HDL_MAP,
+        "waveform_link": _WAVE_LINK,
         "background": "A waveform plots each signal's value against time. A "
                       "1-bit signal is a level (0/1); a bus is shown as a value "
                       "box (binary/decimal/hex). A testbench drives inputs and "
@@ -534,7 +597,16 @@ THEORY = {
         "references": ["Textbook Chapter 2."]},
     "ch3_cpu": {
         "objectives": ["Trace the fetch-decode-execute cycle on a real CPU.",
-                       "Follow PC, registers, ALU and control signals."],
+                       "Follow PC, registers, ALU and control signals.",
+                       "Locate each control signal in the datapath diagram "
+                       "and in the VHDL that generates it."],
+        "structure": _CPU_STRUCTURE,
+        "propagation": _CPU_PROPAGATION,
+        "hdl_map": _HDL_MAP,
+        "waveform_link": _WAVE_LINK + " Stepping the CPU moves the time "
+                         "cursor to just before that cycle's clock edge, so "
+                         "the diagram shows the values that are about to be "
+                         "stored.",
         "background": "The Hack CPU executes one instruction per clock cycle. "
                       "A-instructions load A; C-instructions compute with the "
                       "ALU, store into A/D/M and may jump.",
@@ -544,7 +616,13 @@ THEORY = {
                      "the functional simulators.",
         "references": ["Textbook Chapter 3; nand2tetris project 5."]},
     "ch3_waveform": {
-        "objectives": ["Inspect the CPU's internal signals as waveforms."],
+        "objectives": ["Inspect the CPU's internal signals as waveforms.",
+                       "Relate each waveform to a wire of the datapath and "
+                       "to the VHDL statement that drives it."],
+        "structure": _CPU_STRUCTURE,
+        "propagation": _CPU_PROPAGATION,
+        "hdl_map": _HDL_MAP,
+        "waveform_link": _WAVE_LINK,
         "background": "The same program as the step view, shown as raw signals: "
                       "pc, the instruction, the A/D registers and the write bus.",
         "observe": "Select pc and watch it jump back at the end of each loop "
@@ -695,6 +773,8 @@ def public_list():
         out.append({
             "id": e["id"], "chapter": e["chapter"], "kind": e["kind"],
             "title": e["title"], "description": e["description"],
+            # hdl: the experiment has linked waveform / diagram / VHDL views
+            "hdl": e.get("hdl", False),
             "questions": e.get("questions", []),
             "theory": THEORY.get(e["id"], {}),
             "params": [{k: v for k, v in spec.items()}

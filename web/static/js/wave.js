@@ -1,10 +1,16 @@
 // wave.js - draw a parsed VCD as an interactive waveform (the GTKWave
 // replacement). Pure canvas, no libraries.
+//
+// Other views can link to it (see hdl.js):
+//   render(el, vcd, {onSelect(signal), onCursor(time)})  callbacks
+//   highlight(ids, ensureVisible)   mark rows (and add them if asked)
+//   setCursor(t) / cursor() / valueOf(id) / refresh()
 "use strict";
 
 const WaveViewer = (() => {
   const ROW_H = 30, LABEL_W = 170, PAD_TOP = 24, AXIS_H = 22;
   let S = null;  // state
+  let listening = false;   // window-level listeners are installed once
 
   function valueAt(changes, t) {
     // last change with time <= t (binary search)
@@ -50,8 +56,10 @@ const WaveViewer = (() => {
     return Array.from(byName.values()).slice(0, 14).map(s => s.id);
   }
 
-  function render(container, vcd) {
+  function render(container, vcd, opts) {
     S = {
+      opts: opts || {},
+      hl: new Set(),
       vcd,
       changes: vcd.changes,
       sigById: new Map(vcd.signals.map(s => [s.id, s])),
@@ -73,7 +81,8 @@ const WaveViewer = (() => {
        <button type="button" id="wv-in">Zoom +</button>
        <button type="button" id="wv-out">Zoom −</button>
        <button type="button" id="wv-fit">Fit</button>
-       <span class="note">wheel = zoom, drag = pan, click = time cursor</span>`;
+       <span class="note">wheel = zoom, drag = pan, click = time cursor${
+         S.opts.onSelect ? " + select signal" : ""}</span>`;
     container.appendChild(tb);
 
     // signal picker
@@ -84,6 +93,7 @@ const WaveViewer = (() => {
       const cb = document.createElement("input");
       cb.type = "checkbox"; cb.value = s.id;
       cb.checked = S.selected.includes(s.id);
+      cb.dataset.sig = s.id;
       cb.onchange = () => {
         if (cb.checked) S.selected.push(s.id);
         else S.selected = S.selected.filter(x => x !== s.id);
@@ -105,21 +115,64 @@ const WaveViewer = (() => {
     info.textContent = "Click the waveform to place a time cursor.";
     container.appendChild(info);
 
-    S.canvas = canvas; S.info = info; S.wrap = wrap;
+    S.canvas = canvas; S.info = info; S.wrap = wrap; S.pick = pick;
 
-    tb.querySelector("#wv-radix").onchange = e => { S.radix = e.target.value; draw(); };
+    tb.querySelector("#wv-radix").onchange = e => {
+      S.radix = e.target.value; draw(); updateInfo();
+      if (S.opts.onCursor) S.opts.onCursor(S.cursor);
+    };
     tb.querySelector("#wv-in").onclick = () => { zoom(0.6); };
     tb.querySelector("#wv-out").onclick = () => { zoom(1.0 / 0.6); };
     tb.querySelector("#wv-fit").onclick = () => { S.t0 = 0; S.t1 = Math.max(1, vcd.end_time); draw(); };
 
     canvas.addEventListener("wheel", onWheel, {passive: false});
     canvas.addEventListener("mousedown", onDown);
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
     canvas.addEventListener("click", onClick);
-    window.addEventListener("resize", () => { resize(); draw(); });
+    if (!listening) {
+      listening = true;
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+      window.addEventListener("resize", refresh);
+    }
 
     resize(); draw();
+  }
+
+  // ---- linking API ------------------------------------------------------
+  function refresh() {
+    if (!S || !S.canvas.isConnected || !S.wrap.clientWidth) return;
+    resize(); draw();
+  }
+
+  function highlight(ids, ensureVisible) {
+    if (!S) return;
+    S.hl = new Set(ids.filter(id => S.sigById.has(id)));
+    if (ensureVisible) {
+      S.hl.forEach(id => {
+        if (S.selected.includes(id)) return;
+        S.selected.push(id);
+        const cb = S.pick.querySelector(`input[data-sig="${CSS.escape(id)}"]`);
+        if (cb) cb.checked = true;
+      });
+    }
+    refresh();
+  }
+
+  function setCursor(t) {
+    if (!S) return;
+    S.cursor = t;
+    if (t != null && (t < S.t0 || t > S.t1)) {     // keep the cursor in view
+      const span = S.t1 - S.t0;
+      S.t0 = Math.max(0, t - span / 2); S.t1 = S.t0 + span;
+    }
+    refresh(); updateInfo();
+  }
+
+  function cursor() { return S ? S.cursor : null; }
+
+  function valueOf(id) {           // formatted value at the cursor, or null
+    if (!S || S.cursor == null || !S.changes[id]) return null;
+    return fmt(valueAt(S.changes[id], S.cursor), S.radix);
   }
 
   function el(tag, cls) { const e = document.createElement(tag); e.className = cls; return e; }
@@ -172,7 +225,17 @@ const WaveViewer = (() => {
   function onClick(e) {
     if (S.drag && S.drag.moved) return;
     const rect = S.canvas.getBoundingClientRect();
-    S.cursor = tOf(e.clientX - rect.left);
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    const row = Math.floor((y - PAD_TOP) / ROW_H);
+    const sig = S.sigById.get(S.selected[row]);
+    if (x >= LABEL_W) {                   // in the plot: move the time cursor
+      S.cursor = tOf(x);
+      if (S.opts.onCursor) S.opts.onCursor(S.cursor);
+    }
+    if (sig && S.opts.onSelect) {         // on a row: select that signal
+      S.hl = new Set([sig.id]);
+      S.opts.onSelect(sig);
+    }
     draw(); updateInfo();
   }
 
@@ -200,7 +263,12 @@ const WaveViewer = (() => {
       const y = PAD_TOP + i * ROW_H;
       if (i % 2) { ctx.fillStyle = "#12151c"; ctx.fillRect(0, y, S.cssW, ROW_H); }
       const s = S.sigById.get(id);
-      ctx.fillStyle = "#9aa3b2";
+      const marked = S.hl.has(id);
+      if (marked) {
+        ctx.fillStyle = "rgba(255,184,107,.16)"; ctx.fillRect(0, y, S.cssW, ROW_H);
+        ctx.fillStyle = "#ffb86b"; ctx.fillRect(0, y, 3, ROW_H);
+      }
+      ctx.fillStyle = marked ? "#ffb86b" : "#9aa3b2";
       const w = s.width > 1 ? `[${s.width - 1}:0]` : "";
       ctx.fillText(trunc(s.name + w, 22), 8, y + ROW_H / 2);
     });
@@ -301,5 +369,5 @@ const WaveViewer = (() => {
     }
   }
 
-  return {render};
+  return {render, refresh, highlight, setCursor, cursor, valueOf};
 })();

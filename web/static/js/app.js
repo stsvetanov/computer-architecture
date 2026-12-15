@@ -70,6 +70,7 @@ const App = {
 
     this.buildTheory(exp);
     this.buildParams(exp);
+    document.getElementById("main").classList.toggle("wide", !!exp.hdl);
     this.buildQuestions(exp);
     document.getElementById("result").innerHTML = "";
     document.getElementById("status").textContent = "";
@@ -83,6 +84,21 @@ const App = {
       Viz.renderClient(exp.id, document.getElementById("result"));
     } else {
       runBtn.hidden = false;
+    }
+
+    // VHDL experiments: the diagram and source views need no simulation, so
+    // show them straight away (the waveform appears after Run). The theory
+    // moves into the lab's own Theory tab.
+    if (exp.hdl) {
+      document.getElementById("theory-box").hidden = true;
+      const tbSel = document.getElementById("p_tb");
+      const showLab = () => HdlLab.show(document.getElementById("result"),
+                                        exp, tbSel.value, null);
+      tbSel.onchange = () => {
+        document.getElementById("status").textContent = "";
+        showLab();
+      };
+      showLab();
     }
   },
 
@@ -128,17 +144,26 @@ const App = {
     const t = exp.theory || {};
     if (!t.objectives && !t.background) { box.hidden = true; return; }
     box.hidden = false;
+    document.getElementById("theory-body").innerHTML = this.theoryHtml(exp);
+  },
+
+  theoryHtml(exp) {
+    const t = exp.theory || {};
     const esc = s => String(s == null ? "" : s)
       .replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
     let html = "";
     if (t.objectives) html += "<h4>Learning objectives</h4><ul>" +
       t.objectives.map(o => `<li>${esc(o)}</li>`).join("") + "</ul>";
     if (t.background) html += `<h4>Background</h4><p>${esc(t.background)}</p>`;
+    if (t.structure) html += `<h4>How the device is built</h4><p>${esc(t.structure)}</p>`;
+    if (t.propagation) html += `<h4>How signals propagate</h4><p>${esc(t.propagation)}</p>`;
+    if (t.hdl_map) html += `<h4>How the HDL maps to the diagram</h4><p>${esc(t.hdl_map)}</p>`;
+    if (t.waveform_link) html += `<h4>How the waveform reflects the internal behaviour</h4><p>${esc(t.waveform_link)}</p>`;
     if (t.observe) html += `<h4>What to observe</h4><p>${esc(t.observe)}</p>`;
     if (t.interpret) html += `<h4>Interpreting the results</h4><p>${esc(t.interpret)}</p>`;
     if (t.references) html += "<h4>References</h4><ul>" +
       t.references.map(r => `<li>${esc(r)}</li>`).join("") + "</ul>";
-    document.getElementById("theory-body").innerHTML = html;
+    return html;
   },
 
   buildQuestions(exp) {
@@ -197,7 +222,9 @@ const App = {
 
   route(exp, data, el) {
     el.innerHTML = "";
-    if (exp.kind === "vcd") {
+    if (exp.hdl) {
+      HdlLab.show(el, exp, data.tb, data);
+    } else if (exp.kind === "vcd") {
       if (!data.vcd) { el.textContent = "No waveform produced."; return; }
       WaveViewer.render(el, data.vcd);
     } else if (exp.kind === "cpu") {
