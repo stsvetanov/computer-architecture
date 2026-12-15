@@ -49,5 +49,6 @@ waves: analyze
 	$(GHDL) --elab-run $(STD) --workdir=$(WORKDIR) $(TB) $(RUNOPTS) --vcd=$(TB).vcd
 	@echo "Waveform written to $(TB).vcd  ->  open it with:  gtkwave $(TB).vcd"
 
+# $(TBS) and e~*.o exist only with the LLVM/GCC backends of GHDL (not mcode).
 clean:
-	rm -rf $(WORKDIR) *.vcd *.cf
+	rm -rf $(WORKDIR) *.vcd *.cf $(TBS) e~*.o

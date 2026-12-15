@@ -1,0 +1,73 @@
+{
+  // Build/run/test tasks: Terminal > Run Task... (Ctrl+Shift+B builds,
+  // "Run Test Task" runs the regression tests). They call the same Makefiles
+  // you use in a terminal, so they work in the Dev Container, WSL and Linux.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build all chapters",
+      "type": "shell",
+      "command": "make build-all",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Run current chapter",
+      "detail": "make run in the folder of the file you have open",
+      "type": "shell",
+      "command": "make -C \"${fileDirname}\" run",
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Run all tests",
+      "detail": "simulator, web-server, chapter (CLI) and VHDL regression tests",
+      "type": "shell",
+      "command": "make test",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "VHDL: run testbenches",
+      "type": "shell",
+      "command": "make vhdl-test",
+      "problemMatcher": []
+    },
+    {
+      "label": "VHDL: write waveform (VCD)",
+      "detail": "make waves in the vhdl/ folder of the file you have open",
+      "type": "shell",
+      "command": "make -C \"${fileDirname}\" waves TB=${input:testbench}",
+      "problemMatcher": []
+    },
+    {
+      "label": "Web laboratory",
+      "detail": "make web, then open http://localhost:8000",
+      "type": "shell",
+      "command": "make web",
+      "isBackground": true,
+      "problemMatcher": {
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": {
+          "activeBegin": true,
+          "beginsPattern": "^Backend:",
+          "endsPattern": "web interface running at"
+        }
+      }
+    },
+    {
+      "label": "Build current C file (debug)",
+      "detail": "gcc -g -O0 into /tmp/vscode-debug; used by the C debug launch configuration",
+      "type": "shell",
+      "command": "mkdir -p /tmp/vscode-debug && gcc -g -O0 -Wall -Wextra -std=gnu11 -I\"${workspaceFolder}/common\" -fopenmp -pthread \"${file}\" -o \"/tmp/vscode-debug/${fileBasenameNoExtension}\" -lm",
+      "problemMatcher": ["$gcc"]
+    }
+  ],
+  "inputs": [
+    {
+      "id": "testbench",
+      "type": "promptString",
+      "description": "Testbench (Ch 2: tb_gates, tb_mux, tb_adders, tb_alu, tb_sequential, tb_memory; Ch 3: tb_add, tb_sum)",
+      "default": "tb_alu"
+    }
+  ]
+}

@@ -19,18 +19,22 @@ its own `README.md` with build-and-run instructions, **expected results**, and
 
 ## Contents
 
+- [Quick start](#quick-start) (Docker Compose)
 - [Interactive Web Laboratory](#interactive-web-laboratory)
 - [Philosophy](#philosophy)
 - [Repository structure](#repository-structure)
-- [Quick start](#quick-start)
 - [Prerequisites](#prerequisites) (mandatory vs optional)
-- [Setting up the environment](#setting-up-the-environment)
-  - [Windows: WSL 2 + Ubuntu](#windows-wsl-2--ubuntu)
-  - [Native Linux (Ubuntu/Debian)](#native-linux-ubuntudebian)
-  - [Installing the toolchains](#installing-the-toolchains)
+- [Setting up the environment](#setting-up-the-environment) — four options
+  - [Option 1: Docker Compose](#option-1-docker-compose)
+  - [Option 2: VS Code Dev Containers (recommended)](#option-2-vs-code-dev-containers-recommended)
+  - [Option 3: Windows with WSL 2](#option-3-windows-with-wsl-2)
+  - [Option 4: Native Linux (Ubuntu/Debian)](#option-4-native-linux-ubuntudebian)
+  - [Installing the toolchains](#installing-the-toolchains) (options 3 and 4)
   - [Getting the repository](#getting-the-repository)
   - [Verifying your installation](#verifying-your-installation)
 - [Building and running the examples](#building-and-running-the-examples)
+- [Testing and debugging](#testing-and-debugging)
+- [Performance measurements in containers and virtual machines](#performance-measurements-in-containers-and-virtual-machines)
 - [VHDL (GHDL + GTKWave)](#vhdl-ghdl--gtkwave)
 - [Web interface (`make web`)](#web-interface-make-web)
 - [Graphical apps under WSL](#graphical-apps-under-wsl)
@@ -38,6 +42,45 @@ its own `README.md` with build-and-run instructions, **expected results**, and
 - [Troubleshooting](#troubleshooting)
 - [For students](#for-students)
 - [License](#license)
+
+## Quick start
+
+The quickest way to try the **web laboratory** needs only
+[Git](https://git-scm.com/) and [Docker](https://docs.docker.com/get-started/get-docker/)
+(Docker Desktop on Windows/macOS, Docker Engine on Linux) — no compilers,
+simulators or libraries to install:
+
+```bash
+git clone <your-repo-url> computer-architecture
+cd computer-architecture
+docker compose up --build
+```
+
+The first build downloads and installs every toolchain (a few minutes; the
+image is about 400 MB); later starts take seconds. When the log shows
+`Computer Architecture web interface running at ...`, open
+**<http://localhost:8000>** in your browser. Press **Ctrl+C** to stop it.
+
+To get a **shell** in the same environment (to compile and run the chapter
+examples), use:
+
+```bash
+docker compose run --rm lab bash
+make build-all && make -C 04-caches-memory-hierarchy run
+```
+
+For day-to-day development, opening the repository in a
+[VS Code Dev Container](#option-2-vs-code-dev-containers-recommended) is even
+more convenient. If you prefer to install the tools yourself, see
+[Option 3 (WSL 2)](#option-3-windows-with-wsl-2) and
+[Option 4 (native Linux)](#option-4-native-linux-ubuntudebian), then:
+
+```bash
+make build-all      # C / C++ / assembly: compile everything
+make vhdl-test      # VHDL: run all hardware testbenches (needs GHDL)
+make -C 04-caches-memory-hierarchy run   # run one chapter's examples
+make web            # the web laboratory on http://localhost:8000
+```
 
 ## Interactive Web Laboratory
 
@@ -204,32 +247,27 @@ the simulations and experiments, including a headless waveform viewer (an
 alternative to GTKWave) and a step-by-step Hack CPU view. Start it with
 `make web` (see [below](#web-interface-make-web)).
 
-## Quick start
-
-On a machine that already has the tools (or after
-[setting up](#setting-up-the-environment)):
-
-```bash
-git clone <your-repo-url> computer-architecture
-cd computer-architecture
-
-# C / C++ / assembly: compile everything
-make build-all
-
-# VHDL: run all hardware testbenches (needs GHDL)
-make vhdl-test
-
-# run one chapter's examples
-make -C 04-caches-memory-hierarchy run
-```
-
 ## Prerequisites
 
 The experiments are written for **Linux**, because the measurement tools the
 course uses (`perf`, `/proc`, `objdump`, `lscpu`, `valgrind`) are Linux tools,
-and the VHDL flow uses the Linux-friendly GHDL/GTKWave. On Windows, use **WSL 2**
-(Windows Subsystem for Linux). On macOS most C/Python examples work, with the
-Linux-only tools noted per chapter.
+and the VHDL flow uses the Linux-friendly GHDL/GTKWave. There are four ways to
+get such an environment (details in
+[Setting up the environment](#setting-up-the-environment)):
+
+| Option | You install | Best for |
+|--------|-------------|----------|
+| 1. Docker Compose | Git + Docker | running the web laboratory with one command |
+| 2. VS Code Dev Containers | Git + Docker + VS Code | **interactive development** (recommended) |
+| 3. Windows with WSL 2 | WSL 2 + the tools below | Windows users who prefer a native Linux shell |
+| 4. Native Linux | the tools below | accurate performance measurements, `perf` |
+
+With options 1 and 2 **all tools below are already included** in the container
+image, except GTKWave (a desktop GUI — use the browser waveform viewer) and
+`perf` (see [performance measurements](#performance-measurements-in-containers-and-virtual-machines)).
+With options 3 and 4 you install them yourself. On macOS most C/Python examples
+also run natively, with the Linux-only tools noted per chapter — but Docker is
+the easier route there.
 
 ### Mandatory (needed by most chapters)
 
@@ -258,10 +296,158 @@ ones it needs.
 
 ## Setting up the environment
 
-### Windows: WSL 2 + Ubuntu
+Pick **one** of the four options. Options 1 and 2 use the same container image
+(defined once in the [`Dockerfile`](Dockerfile)), so they give every student the
+same compilers, simulators and libraries. Options 3 and 4 install the tools
+directly on Linux.
+
+| File | Purpose |
+|------|---------|
+| [`Dockerfile`](Dockerfile) | the development environment: Ubuntu 24.04 + GCC/G++/Make (OpenMP), NASM, Python 3 + NumPy + Flask, GHDL, Open MPI, RISC-V GCC + QEMU, GDB; runs as the non-root user `student` |
+| [`compose.yaml`](compose.yaml) | starts the web laboratory with `docker compose up`; mounts your checkout at `/workspace` |
+| [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) | VS Code Dev Container: reuses the `Dockerfile`, adds extensions and port forwarding |
+| [`.vscode/tasks.json`](.vscode/tasks.json), [`.vscode/launch.json`](.vscode/launch.json) | VS Code build/test tasks and debug configurations (work in all four options) |
+| [`.dockerignore`](.dockerignore) | keeps Git data, documentation media and build artifacts out of the image |
+
+### Option 1: Docker Compose
+
+The quickest way to run the web laboratory, and a convenient shell with every
+toolchain.
+
+**Prerequisites**
+
+- **Git**.
+- **Docker** with the Compose plugin (`docker compose version` should work):
+  - Windows: [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)
+    with the **WSL 2 backend** (the default). 8 GB RAM or more is recommended.
+  - macOS: [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/).
+  - Linux: [Docker Engine](https://docs.docker.com/engine/install/) and the
+    `docker-compose-plugin` package; add yourself to the `docker` group
+    (`sudo usermod -aG docker $USER`, then log out and back in).
+
+**Start the web laboratory**
+
+```bash
+git clone <your-repo-url> computer-architecture
+cd computer-architecture
+docker compose up --build        # first run: builds the image (a few minutes)
+```
+
+Open <http://localhost:8000>. Stop with **Ctrl+C**, then `docker compose down`
+to remove the stopped container. Run it in the background with
+`docker compose up -d` (stop with `docker compose down`, read the log with
+`docker compose logs -f`).
+
+**Your files are shared with the container.** The repository folder is
+bind-mounted at `/workspace`, so anything you edit on the host — a C file, a
+VHDL testbench, a simulator program in `web/` — is used inside the container
+immediately, without rebuilding the image. Binaries and waveforms the container
+produces appear in your folder on the host too (they are git-ignored). Rebuild
+the image (`docker compose up --build`) only when the `Dockerfile` changes.
+
+**Compile, run and simulate in a shell**
+
+```bash
+docker compose run --rm lab bash         # a shell as user "student" in /workspace
+make build-all                           # compile every C chapter
+make -C 04-caches-memory-hierarchy run   # run one chapter's examples
+make vhdl-test                           # GHDL testbenches
+make -C 02-digital-logic/vhdl waves TB=tb_alu   # write tb_alu.vcd
+make test                                # all regression tests
+exit
+```
+
+You can also run a single command without an interactive shell:
+`docker compose run --rm lab make test`. Note that `docker compose run` does
+not publish port 8000, so start the web laboratory with `docker compose up`
+rather than `make web` inside this shell. Both can run at the same time: the
+shell works on the same files.
+
+**Security.** The container runs as an unprivileged, non-root user, is not
+started with `--privileged`, cannot gain new privileges (`no-new-privileges`),
+and publishes port 8000 on the host's `127.0.0.1` only, so the laboratory is not
+reachable from other machines on the network.
+
+**Linux hosts: file ownership.** The container user has UID/GID 1000, the usual
+first user on Linux, so files it creates in `/workspace` belong to you. If
+`id -u` prints something else, build with your own IDs:
+
+```bash
+USER_UID=$(id -u) USER_GID=$(id -g) docker compose up --build
+```
+
+### Option 2: VS Code Dev Containers (recommended)
+
+The recommended setup for interactive development: VS Code runs on your
+computer, while the terminal, compilers, debugger and language servers run in
+the same container image as Option 1.
+
+**Prerequisites**
+
+- Git and Docker, as in [Option 1](#option-1-docker-compose) (Docker must be
+  running).
+- [Visual Studio Code](https://code.visualstudio.com/) with the
+  **Dev Containers** extension (`ms-vscode-remote.remote-containers`).
+
+**Open the repository in the container**
+
+1. Clone the repository and open the folder in VS Code
+   (`code computer-architecture`, or *File → Open Folder…*).
+2. VS Code asks *"Folder contains a Dev Container configuration file. Reopen
+   folder to develop in a container?"* — choose **Reopen in Container**.
+   (Or press **F1** and run **Dev Containers: Reopen in Container**.)
+3. The first time, VS Code builds the image (a few minutes) and installs these
+   extensions inside the container:
+
+   | Language | Extension |
+   |----------|-----------|
+   | C and C++ (IntelliSense, GDB debugging) | `ms-vscode.cpptools` |
+   | Python (+ debugger) | `ms-python.python`, `ms-python.debugpy` |
+   | VHDL (errors, hover, go-to-definition) | `hbohlin.vhdl-ls` (configured by [`vhdl_ls.toml`](vhdl_ls.toml)) |
+   | x86-64 assembly (NASM/GAS) and RISC-V assembly | `13xforever.language-x86-64-assembly`, `zhwu95.riscv` |
+   | Makefiles | `ms-vscode.makefile-tools` |
+
+4. The setup log ends with a short list of the installed tools
+   ([`.devcontainer/welcome.sh`](.devcontainer/welcome.sh)). Open a terminal
+   (**Ctrl+`**): you are user `student` in `/workspace`, which *is* your
+   cloned folder on the host. `sudo` works here, so you can add packages for
+   yourself (`sudo apt update && sudo apt install -y valgrind`); they last
+   until the container is rebuilt.
+
+**Work from VS Code**
+
+| To… | Do this |
+|-----|---------|
+| compile everything | **Ctrl+Shift+B** (task *Build all chapters*) or `make build-all` |
+| run the chapter of the open file | *Terminal → Run Task… → Run current chapter* |
+| run all regression tests | *Terminal → Run Task… → Run all tests* or `make test` |
+| run the VHDL testbenches | task *VHDL: run testbenches* or `make vhdl-test` |
+| write a waveform | open a file in a `vhdl/` folder, task *VHDL: write waveform (VCD)* |
+| start the web laboratory | task *Web laboratory* or `make web`, then open <http://localhost:8000> |
+| debug a C program | open a single-file example (e.g. `08-virtual-memory/page_faults.c`), set a breakpoint, **F5** → *C: debug current file (gdb)* |
+| debug a Python program | open it, **F5** → *Python: current file* |
+| debug the web backend | **F5** → *Python: web laboratory* |
+
+Port **8000** is forwarded automatically: when the web laboratory starts, VS
+Code shows a notification and <http://localhost:8000> works in your browser.
+The *Ports* panel lists the forwarded ports.
+
+To get the latest environment after the `Dockerfile` or
+`.devcontainer/devcontainer.json` changes, run **Dev Containers: Rebuild
+Container**. To leave the container, run **Dev Containers: Reopen Folder
+Locally**.
+
+> **Windows tip.** Bind mounts from the Windows filesystem (`C:\...`) are
+> slower than the Linux filesystem. For the best build speed, clone the
+> repository *inside WSL* (e.g. `~/computer-architecture` in the Ubuntu
+> terminal), run `code .` there, and then choose **Reopen in Container**. This
+> needs Docker Desktop's WSL integration for that distribution
+> (*Settings → Resources → WSL integration*).
+
+### Option 3: Windows with WSL 2
 
 WSL 2 runs a real Ubuntu kernel inside Windows. It is the recommended way to use
-this repository on Windows.
+this repository on Windows **without** containers.
 
 1. **Install WSL 2 with Ubuntu.** Open **PowerShell as Administrator** and run:
 
@@ -299,8 +485,15 @@ this repository on Windows.
 > keep the repository in the **Linux** filesystem (e.g. `~/computer-architecture`)
 > rather than under `/mnt/c`.
 
-### Native Linux (Ubuntu/Debian)
+Then [install the toolchains](#installing-the-toolchains),
+[get the repository](#getting-the-repository) and
+[verify the installation](#verifying-your-installation).
 
+### Option 4: Native Linux (Ubuntu/Debian)
+
+The most faithful environment for performance measurements (hardware counters,
+real CPU topology) — see
+[below](#performance-measurements-in-containers-and-virtual-machines).
 Nothing special — just open a terminal and update:
 
 ```bash
@@ -311,9 +504,14 @@ sudo apt update && sudo apt upgrade -y
 package names may differ slightly, e.g. `dnf install gcc gcc-c++ make` on
 Fedora.)
 
+Then install the toolchains as described next. You can still use VS Code: open
+the folder normally and the shared tasks and debug configurations in
+`.vscode/` work as in Option 2 (install the extensions listed in its table).
+
 ### Installing the toolchains
 
-The same commands work in WSL 2 Ubuntu and native Ubuntu/Debian.
+*Options 3 and 4 only — the container image of options 1 and 2 already has
+everything.* The same commands work in WSL 2 Ubuntu and native Ubuntu/Debian.
 
 **Mandatory:**
 
@@ -373,7 +571,9 @@ any username.
 
 ### Verifying your installation
 
-Run this to see what is present (missing optional tools are fine):
+In the container (options 1 and 2) everything is installed; `make test` is the
+quickest full check. On WSL or native Linux, run this to see what is present
+(missing optional tools are fine):
 
 ```bash
 for t in gcc g++ make python3 nasm ghdl gtkwave mpicc \
@@ -420,14 +620,93 @@ From the repository root:
 ```bash
 make build-all    # compile every C/C++ chapter (good toolchain check)
 make vhdl-test    # analyze + run every VHDL testbench (needs GHDL)
+make test         # all regression tests (see below)
 make clean-all    # remove all build output
+```
+
+These commands are the same in all four setup options. With Docker Compose,
+run them in `docker compose run --rm lab bash`; in a Dev Container, in the VS
+Code terminal.
+
+Extra chapter tools:
+
+```bash
+make -C 05-isa-data-stack-heap run      # x86-64 assembly (NASM)
+make -C 10-parallel-programming mpi && mpirun -np 4 ./10-parallel-programming/mpi_reduce
+make -C 13-riscv run                    # RISC-V assembly under QEMU
 ```
 
 > **A note on measurements.** Every timing in a chapter README is an *example*
 > from one particular machine, not a target to hit. Your numbers will differ
 > with your CPU, caches and compiler — explaining *why* is the point. Run timing
 > experiments on a quiet machine and prefer the **best of several runs** (see
-> `11-performance/timing_pitfalls.c`).
+> `11-performance/timing_pitfalls.c`). In containers and virtual machines, read
+> [the limitations below](#performance-measurements-in-containers-and-virtual-machines).
+
+## Testing and debugging
+
+**Regression tests.** `make test` runs four suites and stops at the first
+failure (exit code non-zero):
+
+| Target | What it checks |
+|--------|----------------|
+| `make test-sim` | the RISC-V, TeachSim and Mic-1/IJVM simulators of the web laboratory (`web/sim/tests/test_sim.py`) |
+| `make test-web` | both web-server backends — Flask and the dependency-free standard-library server — serve the pages and route every API request, including all four architectures (`web/tests/test_server.py`; the Flask half is skipped if Flask is not installed) |
+| `make test-cli` | builds and runs every chapter's command-line examples (`make run` in each chapter, including RISC-V under QEMU) |
+| `make vhdl-test` | every self-checking GHDL testbench (Chapters 2 and 3) |
+
+Optional tools that are missing are skipped by the chapters (for example the
+RISC-V examples when QEMU is not installed); in the container nothing is
+missing.
+
+**Debugging C** with GDB from a terminal:
+
+```bash
+cd 04-caches-memory-hierarchy
+gcc -g -O0 -Wall -I../common -o /tmp/transpose transpose.c
+gdb /tmp/transpose          # (gdb) break main, run, next, print i, bt, quit
+```
+
+In VS Code, open a single-file C example, set a breakpoint and press **F5**
+(*C: debug current file (gdb)*): it rebuilds the file with `-g -O0` and starts
+GDB. Python programs use *Python: current file*. Multi-file and MPI programs (e.g.
+Chapter 5's NASM example) are built with their `Makefile`; debug them with
+`gdb ./addressing` after adding `-g` (`make CFLAGS="-g -O0 -I../common"`).
+
+**Debugging VHDL** is done with assertions and waveforms: a failing testbench
+stops with the failing chip and case; `make waves TB=...` writes a `.vcd` you
+can inspect in the web laboratory, GTKWave, or a VS Code VCD viewer extension.
+
+## Performance measurements in containers and virtual machines
+
+Docker Desktop (Windows, macOS), WSL 2 and cloud VMs all run your programs
+inside a **virtual machine**; Docker on Linux runs them in a **container** that
+shares the host kernel. Functional results (outputs, simulations, testbenches)
+are identical everywhere, but **performance measurements are not**:
+
+| What | Native Linux | Container on Linux | Docker Desktop / WSL 2 / VM |
+|------|--------------|--------------------|-----------------------------|
+| **Hardware performance counters** (`perf stat`, cycles, cache/branch misses) | yes (with `perf_event_paranoid` set appropriately) | blocked by Docker's default security profile; would need extra privileges, which this setup deliberately avoids | usually unavailable or limited to a few events; counts include hypervisor effects |
+| **CPU topology** (`lscpu`, `nproc`, `/sys/devices/system/cpu`, `09-parallel-architectures/topology.py`) | the real machine | the real machine, but `--cpus` limits are *not* reflected in `nproc` | the VM's **virtual** CPUs — core/thread/socket layout and cache sizes may be invented or simplified |
+| **Cache measurements** (Chapter 4 pointer chase, Chapter 12 cache timing) | reliable | reliable (same CPU) but noisy if the host is busy | the latency curve keeps its shape, but plateaus blur: other host/VM activity shares the caches, and reported cache sizes may not match reality |
+| **Memory bandwidth and latency** (Chapters 4, 8, 11) | reliable | close to native | lower and more variable; the VM's RAM limit can cause swapping for large sizes |
+| **Timers** (`clock_gettime`) | stable | stable | usually fine, occasionally jumps after host sleep or under load |
+| **Threads and OpenMP/MPI scaling** (Chapters 9–10) | reliable | reliable within the container's CPU limit | limited by the number of CPUs given to the VM (Docker Desktop → *Settings → Resources*) |
+
+**Practical advice**
+
+- Treat container/VM timings as **relative**: comparisons on the same machine
+  (row- vs column-major, blocked vs naive matmul, 1 vs 4 threads) remain
+  meaningful; absolute numbers are not.
+- Run each measurement **several times** and take the best; close other
+  programs; plug in laptops (power saving changes the clock speed).
+- Give Docker Desktop enough CPUs and memory for the parallel and memory
+  chapters.
+- For **hardware counters** (`perf`) and accurate cache/bandwidth figures, use
+  **native Linux** (Option 4) on real hardware. The examples always print their
+  own timings, so every chapter still works without `perf`.
+- Do not run the container with `--privileged` just to enable `perf`: it gives
+  the container full control of the host.
 
 ## VHDL (GHDL + GTKWave)
 
@@ -500,6 +779,13 @@ ideal for headless and remote hosts.
 **WSL 2.** `localhost` is shared with Windows, so after `make web` inside WSL
 just open <http://localhost:8000> in your Windows browser — no X server, WSLg
 or port forwarding needed.
+
+**Docker / Dev Containers.** `docker compose up` starts the interface with
+everything installed (Flask included) — see [Option 1](#option-1-docker-compose).
+Inside the container the server listens on all interfaces, which is necessary
+for Docker's port mapping, but `compose.yaml` publishes it on the host's
+`127.0.0.1` only. In a Dev Container, run `make web` and VS Code forwards port
+8000 for you.
 
 **Remote host (SSH port forwarding).** Run the interface on the server and
 tunnel the port to your machine:
@@ -599,6 +885,45 @@ connection.
 | `Permission denied: ./script.sh` | `chmod +x script.sh`, or run it as `bash script.sh`. |
 | `sudo` asks for a password you don't remember (WSL) | Reset via PowerShell: `wsl -u root`, then `passwd <yourname>`. |
 | A C timing example prints ~0 or wildly varying times | Build with optimisation as the Makefile does (`-O2`); read `11-performance/timing_pitfalls.c`. |
+
+### Docker and Dev Containers
+
+| Symptom | Cause / fix |
+|---------|-------------|
+| `Cannot connect to the Docker daemon` / `failed to connect to the docker API` | Docker is not running. Start Docker Desktop (Windows/macOS) and wait until it says *Engine running*; on Linux run `sudo systemctl start docker`. |
+| `permission denied ... /var/run/docker.sock` (Linux) | Add yourself to the `docker` group: `sudo usermod -aG docker $USER`, then log out and back in. |
+| `Bind for 127.0.0.1:8000 failed: port is already allocated` | Something else uses port 8000 — often `make web` running natively or an old container (`docker compose down`). Or pick another host port: `CA_WEB_PORT=8080 docker compose up`, then open <http://localhost:8080>. |
+| <http://localhost:8000> does not load | Wait for `web interface running at` in the log; check `docker compose ps` (status `healthy`) and `docker compose logs`. Use `localhost`, not the container's IP. In a Dev Container, start `make web` first and check the *Ports* panel. |
+| My edits are not visible in the container | Make sure you started Compose from (or opened in VS Code) the same folder you are editing: `docker compose run --rm lab ls` should list your files. Only changes to the `Dockerfile` need a rebuild. |
+| `Permission denied` when the container writes files (Linux host) | Your UID is not 1000: rebuild with `USER_UID=$(id -u) USER_GID=$(id -g) docker compose up --build`. In Dev Containers this is automatic. |
+| `/usr/bin/env: 'bash\r': No such file or directory` | A script got Windows (CRLF) line endings. The repository's `.gitattributes` keeps LF; if you copied files from elsewhere, run `sed -i 's/\r$//' file.sh`. |
+| Builds and `make` are slow on Windows | Files on `C:\` are shared with the Docker VM through a slower bridge. Clone the repository inside WSL (`~/`) and run Docker/VS Code from there (enable Docker Desktop's *WSL integration* for your distribution). |
+| Image build fails while downloading packages | A network or proxy problem: retry `docker compose build --no-cache`, or configure the proxy in Docker Desktop → *Settings → Resources → Proxies*. |
+| Apple Silicon (arm64) Mac: Chapter 5 `addressing` or the x86-64 assembly listings fail | Those examples are x86-64 specific. Build an x86-64 image instead (slower, emulated): `DOCKER_DEFAULT_PLATFORM=linux/amd64 docker compose up --build`. |
+| *Reopen in Container* is not offered in VS Code | Install the **Dev Containers** extension and make sure Docker is running, then **F1 → Dev Containers: Reopen in Container**. If the build fails, **F1 → Dev Containers: Show Container Log**. |
+| `perf` / `sudo` does not work in the Compose container | By design: the container is unprivileged and `no-new-privileges` disables `sudo`. Use the Dev Container (where `sudo apt install ...` works for extra packages) or native Linux for `perf`. |
+| Disk space runs out | Remove old images and build cache: `docker system prune` (and `docker builder prune`). |
+
+**Known platform limitations of the container setup**
+
+- **Apple Silicon / arm64:** the image builds natively for arm64, but this
+  configuration has only been tested on x86-64. The x86-64 examples (Chapter 5
+  NASM, Chapter 12 `flush_reload_timing`, x86 assembly listings) need an
+  emulated `linux/amd64` image (see above). GHDL on arm64 uses a different
+  backend, which writes one executable per testbench (git-ignored, removed by
+  `make clean`).
+- **Rootless Docker and Podman** map container UIDs differently: files may
+  appear on the host under a large "subordinate" UID. With Podman, run with
+  `--userns=keep-id`; with rootless Docker, files created by container root are
+  yours, but the `student` user's are not.
+- **SELinux hosts (Fedora, RHEL):** bind mounts need a label — change the
+  volume in `compose.yaml` to `.:/workspace:z`.
+- **No GUI and no `perf` in the container:** use the browser waveform viewer
+  instead of GTKWave, and native Linux for hardware counters (see
+  [performance measurements](#performance-measurements-in-containers-and-virtual-machines)).
+- **`/proc` and `/sys` show the VM** under Docker Desktop and WSL 2: the
+  interrupt, bus and CPU-vulnerability scripts (Chapters 6, 7, 12) describe the
+  virtual machine, not your physical computer.
 
 ## For students
 

@@ -1,0 +1,38 @@
+# Docker Compose setup for the Computer Architecture web laboratory.
+#
+#   docker compose up --build        build the image and start the web lab,
+#                                    then open http://localhost:8000
+#   docker compose down              stop and remove the container
+#   docker compose run --rm lab bash an interactive shell with all toolchains
+#
+# Your checkout is bind-mounted at /workspace, so edits made on the host are
+# visible inside the container immediately (no rebuild needed).
+
+services:
+  lab:
+    build:
+      context: .
+      args:
+        # Set these to your own `id -u` / `id -g` on Linux if they are not 1000.
+        USER_UID: ${USER_UID:-1000}
+        USER_GID: ${USER_GID:-1000}
+    image: computer-architecture-lab
+    init: true                      # forwards Ctrl+C and reaps child processes
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    ports:
+      # Published on the host's loopback interface only: the lab is reachable
+      # from your own browser but not from other machines on the network.
+      # If port 8000 is taken on the host: CA_WEB_PORT=8080 docker compose up
+      - "127.0.0.1:${CA_WEB_PORT:-8000}:8000"
+    command: ["make", "web", "CA_WEB_HOST=0.0.0.0", "CA_WEB_PORT=8000"]
+    security_opt:
+      - no-new-privileges:true      # also disables sudo in this service
+    healthcheck:
+      test: ["CMD", "python3", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/experiments', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3

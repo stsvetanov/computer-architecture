@@ -1,0 +1,67 @@
+// VS Code Dev Container for the Computer Architecture examples.
+//
+// Clone the repository, open the folder in VS Code and choose
+// "Dev Containers: Reopen in Container". VS Code builds the same image as
+// `docker compose` (from ../Dockerfile), mounts your checkout at /workspace and
+// installs the extensions below. Start the web laboratory with `make web` (or
+// the "Web laboratory" task); port 8000 is forwarded to http://localhost:8000.
+{
+  "name": "Computer Architecture",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": ".."
+  },
+
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+  "workspaceFolder": "/workspace",
+
+  "remoteUser": "student",
+  // On Linux hosts, VS Code changes the container user's UID/GID to match
+  // yours, so files you create in /workspace are owned by you on the host.
+  "updateRemoteUserUID": true,
+
+  // Keep the container alive for the editor instead of running the image's
+  // default command (the web server); start the lab yourself with `make web`.
+  "overrideCommand": true,
+
+  // Open MPI and GDB need a little more shared memory than Docker's default.
+  "runArgs": ["--init", "--shm-size=256m"],
+
+  "forwardPorts": [8000],
+  "portsAttributes": {
+    "8000": {
+      "label": "Web laboratory",
+      "onAutoForward": "notify"
+    }
+  },
+
+  "postCreateCommand": "bash .devcontainer/welcome.sh",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        // C and C++ (IntelliSense + GDB debugging)
+        "ms-vscode.cpptools",
+        // Python (+ debugger)
+        "ms-python.python",
+        "ms-python.debugpy",
+        // VHDL (language server: errors, go-to-definition, hover)
+        "hbohlin.vhdl-ls",
+        // Assembly: x86-64 (NASM / GAS) and RISC-V
+        "13xforever.language-x86-64-assembly",
+        "zhwu95.riscv",
+        // Makefiles
+        "ms-vscode.makefile-tools"
+      ],
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash",
+        "python.defaultInterpreterPath": "/usr/bin/python3",
+        "C_Cpp.default.compilerPath": "/usr/bin/gcc",
+        "C_Cpp.default.cStandard": "gnu11",
+        "C_Cpp.default.includePath": ["${workspaceFolder}/common"],
+        "makefile.configureOnOpen": false,
+        "files.eol": "\n"
+      }
+    }
+  }
+}

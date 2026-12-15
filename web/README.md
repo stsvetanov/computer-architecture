@@ -84,7 +84,8 @@ maximum step count. The API endpoints are `/api/arch/list`, `/api/arch/<id>`
 Run the automated tests with:
 
 ```bash
-python3 web/sim/tests/test_sim.py
+python3 web/sim/tests/test_sim.py     # the architecture simulators
+python3 web/tests/test_server.py      # both server backends (Flask + stdlib)
 ```
 
 To add an architecture, subclass `Architecture` in a new `sim/<name>.py`, decorate

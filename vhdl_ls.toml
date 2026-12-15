@@ -1,0 +1,10 @@
+# Project file for the VHDL language server (VS Code extension "VHDL LS",
+# hbohlin.vhdl-ls). It tells the editor which files form the design library so
+# that go-to-definition, hover and error checking work across files.
+# GHDL and the Makefiles do not use this file.
+
+[libraries]
+work.files = [
+  "02-digital-logic/vhdl/*.vhd",
+  "03-microarchitecture/vhdl/*.vhd",
+]

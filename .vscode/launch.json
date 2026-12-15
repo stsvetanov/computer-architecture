@@ -1,0 +1,49 @@
+{
+  // Debug configurations: Run and Debug view (Ctrl+Shift+D), or F5.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // Open a single-file C example (e.g. 04-caches-memory-hierarchy/
+      // pointer_chase.c), set a breakpoint and press F5. It is rebuilt with
+      // -g -O0 so every line and variable is visible in the debugger.
+      "name": "C: debug current file (gdb)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "/tmp/vscode-debug/${fileBasenameNoExtension}",
+      "args": [],
+      "cwd": "${fileDirname}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "/usr/bin/gdb",
+      "preLaunchTask": "Build current C file (debug)",
+      "setupCommands": [
+        { "description": "Pretty-print values", "text": "-enable-pretty-printing", "ignoreFailures": true }
+      ]
+    },
+    {
+      "name": "Python: current file",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${file}",
+      "cwd": "${fileDirname}",
+      "console": "integratedTerminal"
+    },
+    {
+      // Debug the web laboratory backend (set breakpoints in web/*.py).
+      "name": "Python: web laboratory",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/web/server.py",
+      "args": ["--port", "8000"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Python: simulator tests",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/web/sim/tests/test_sim.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}

@@ -7,7 +7,57 @@
 a.out
 *.exe
 
-# Per-example build output directories
+# Executables built by the chapter Makefiles. On Linux they have no file
+# extension, so they are listed by name (anchored to their folder) instead of
+# with a broad pattern that could hide sources, scripts or Makefiles.
+# Keep this list in sync with the BINS / clean rules of each Makefile.
+/01-introduction/square_sum
+/02-digital-logic/gates
+/02-digital-logic/mux_decoder
+/02-digital-logic/adder
+/02-digital-logic/alu
+/03-microarchitecture/ilp_accumulators
+/03-microarchitecture/branch_prediction
+/04-caches-memory-hierarchy/pointer_chase
+/04-caches-memory-hierarchy/loop_order
+/04-caches-memory-hierarchy/transpose
+/05-isa-data-stack-heap/endianness
+/05-isa-data-stack-heap/float_demo
+/05-isa-data-stack-heap/integers
+/05-isa-data-stack-heap/stack_recursion
+/05-isa-data-stack-heap/alignment
+/05-isa-data-stack-heap/addressing
+/08-virtual-memory/cow_fork
+/08-virtual-memory/page_faults
+/08-virtual-memory/tlb_matrix
+/09-parallel-architectures/false_sharing
+/09-parallel-architectures/vectorize
+/10-parallel-programming/omp_hello
+/10-parallel-programming/omp_dotproduct
+/10-parallel-programming/race_counter
+/10-parallel-programming/mpi_reduce
+/11-performance/matmul
+/11-performance/timing_pitfalls
+/12-hardware-security/guard_on
+/12-hardware-security/guard_off
+/12-hardware-security/constant_time_compare
+/12-hardware-security/flush_reload_timing
+/13-riscv/hello
+/13-riscv/asm_demo
+
+# GHDL (VHDL) outputs: library index files, waveforms, and - with the LLVM or
+# GCC backends (e.g. on arm64) - one executable per testbench plus e~*.o files.
+*.cf
+*.vcd
+*.ghw
+*.fst
+/02-digital-logic/vhdl/tb_*
+!/02-digital-logic/vhdl/tb_*.vhd
+/03-microarchitecture/vhdl/tb_*
+!/03-microarchitecture/vhdl/tb_*.vhd
+
+# Per-example build output directories (GHDL work libraries, generated
+# assembly in 01-introduction/build/)
 build/
 bin/
 
@@ -40,8 +90,11 @@ venv/
 # but package.json and package-lock.json are (for reproducible installs).
 docs/capture/node_modules/
 
-# Editor / OS noise
-.vscode/
+# Editor / OS noise. The shared VS Code tasks and debug configurations
+# (used by the Dev Container, WSL and Linux alike) ARE tracked.
+.vscode/*
+!.vscode/tasks.json
+!.vscode/launch.json
 .idea/
 *.swp
 .DS_Store

@@ -59,7 +59,8 @@ def static_response(relpath):
 # ===========================================================================
 # Flask adapter (preferred)
 # ===========================================================================
-def run_flask(host, port):
+def create_flask_app():
+    """Build the Flask application (also used by web/tests/test_server.py)."""
     from flask import Flask, request, Response
 
     app = Flask(__name__)
@@ -72,17 +73,19 @@ def run_flask(host, port):
         st, ct, body = static_response(path)
         return Response(body, status=st, content_type=ct)
 
-    @app.route("/api/experiments", methods=["GET"])
-    def experiments():
-        st, ct, body = api.dispatch("GET", "/api/experiments", b"")
+    # Every /api/... request goes to api.dispatch, exactly as in the stdlib
+    # server, so new endpoints (e.g. /api/arch/...) need no Flask wiring.
+    @app.route("/api/<path:subpath>", methods=["GET", "POST"])
+    def api_route(subpath):
+        body_in = request.get_data() if request.method == "POST" else b""
+        st, ct, body = api.dispatch(request.method, "/api/" + subpath, body_in)
         return Response(body, status=st, content_type=ct)
 
-    @app.route("/api/run/<exp_id>", methods=["POST"])
-    def run(exp_id):
-        st, ct, body = api.dispatch("POST", "/api/run/" + exp_id,
-                                    request.get_data())
-        return Response(body, status=st, content_type=ct)
+    return app
 
+
+def run_flask(host, port):
+    app = create_flask_app()
     print("Backend: Flask")
     _banner(host, port)
     app.run(host=host, port=port, threaded=True)
@@ -91,7 +94,11 @@ def run_flask(host, port):
 # ===========================================================================
 # Standard-library fallback (no dependencies)
 # ===========================================================================
-def run_stdlib(host, port):
+def create_stdlib_server(host, port, quiet=False):
+    """Build the stdlib HTTP server (also used by web/tests/test_server.py).
+
+    Port 0 picks a free port: read it back from server.server_address.
+    """
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     class Handler(BaseHTTPRequestHandler):
@@ -118,10 +125,15 @@ def run_stdlib(host, port):
             self._send(st, ct, body)
 
         def log_message(self, fmt, *args):      # concise logging
-            sys.stderr.write("  %s - %s\n" % (self.address_string(),
-                                              fmt % args))
+            if not quiet:
+                sys.stderr.write("  %s - %s\n" % (self.address_string(),
+                                                  fmt % args))
 
-    httpd = ThreadingHTTPServer((host, port), Handler)
+    return ThreadingHTTPServer((host, port), Handler)
+
+
+def run_stdlib(host, port):
+    httpd = create_stdlib_server(host, port)
     print("Backend: standard library (Flask not installed)")
     _banner(host, port)
     try:

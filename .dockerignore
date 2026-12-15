@@ -1,0 +1,50 @@
+# Files that are not needed inside the image. The repository itself is
+# bind-mounted at run time, so this only keeps the build context small and
+# stops host build artifacts from leaking into the image.
+
+# Version control and editor/OS noise
+.git
+.gitignore
+.gitattributes
+.vscode
+.idea
+*.swp
+.DS_Store
+Thumbs.db
+
+# Docker / Dev Container configuration (changing it should not invalidate the
+# repository copy layer)
+Dockerfile
+compose.yaml
+.dockerignore
+.devcontainer
+
+# Documentation media and capture tooling (large, not used at run time)
+docs/images
+docs/gifs
+docs/capture
+
+# Python caches and virtual environments
+__pycache__
+**/__pycache__
+*.pyc
+.venv
+venv
+
+# Build artifacts produced by the chapter Makefiles (rebuilt inside the
+# container; host binaries may be for another OS/architecture)
+**/*.o
+**/*.obj
+**/*.a
+**/*.so
+**/*.out
+**/*.exe
+**/build
+**/bin
+**/*.vcd
+**/*.cf
+**/*.s.gen
+**/*.lst
+**/perf.data*
+**/cachegrind.out.*
+**/callgrind.out.*
