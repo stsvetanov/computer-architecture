@@ -53,8 +53,11 @@ make web        # then open http://localhost:8000
 Everything it shows comes from the repository's **real** tools (GHDL, the
 compiled benchmarks, the chapter Python modules). Each experiment is labelled
 **real** (an actual simulation or measurement) or **model** (an illustrative
-formula), and comes with configurable parameters and questions for students.
-All screenshots and animations below are captured from the live interface (see
+formula), and comes with configurable parameters, an expandable **theory panel**
+(learning objectives, background, key terms, what to observe, how to interpret
+the results and references) and questions for students — so the laboratory works
+as a standalone learning resource, not just a way to run programs. All
+screenshots and animations below are captured from the live interface (see
 [`docs/capture`](docs/capture) for the regeneration scripts).
 
 ### Explore VHDL waveforms in the browser
@@ -80,6 +83,62 @@ three-Cs breakdown update — a real run of the Chapter 4 LRU cache simulator.
 
 <p align="center"><img src="docs/gifs/cache.gif" alt="Interactive cache simulation" width="760"></p>
 
+### Run programs on multiple processor architectures
+
+A **multi-architecture processor simulator** runs the same kinds of programs on
+four very different processors through one interface, so you can compare how
+each solves a problem:
+
+- **Hack** (nand2tetris) — the real VHDL CPU executed in GHDL (hardware
+  simulation);
+- **Mic-1 / IJVM** (Tanenbaum) — a microprogrammed stack machine you can step
+  **one microinstruction at a time**, watching the B-bus / ALU / C-bus datapath;
+- **TeachSim** — a 32-register machine with a program stack and MSF/CAL/RET
+  subroutines;
+- **RISC-V RV32I** — a clean load/store ISA.
+
+Switch architecture and the registers, instruction set, addressing modes,
+datapath, example programs and theory all change. Each program can be
+single-stepped, and a **comparison view** shows instruction counts, steps and
+register writes for the same task across architectures (with an honest note on
+which metrics are comparable).
+
+<p align="center"><img src="docs/gifs/simulator.gif" alt="Switching between processor architectures and stepping execution" width="820"></p>
+
+<table>
+<tr>
+<td align="center"><img src="docs/images/sim_mic1.png" alt="Mic-1 microarchitecture" width="330"><br><sub><b>Mic-1 / IJVM</b> — microinstruction stepping + datapath</sub></td>
+<td align="center"><img src="docs/images/sim_compare.png" alt="Architecture comparison" width="330"><br><sub><b>Compare</b> the same task across architectures</sub></td>
+</tr>
+</table>
+
+| | Hack | Mic-1 / IJVM | TeachSim | RISC-V RV32I |
+|---|---|---|---|---|
+| **Fidelity** | VHDL hardware (GHDL) | microarchitecture | functional ISA | functional ISA |
+| **Model** | register (A, D) | stack machine | 32-register + stack | register load/store |
+| **Step** | clock cycle | **microinstruction** | instruction | instruction |
+| **Datapath view** | waveform | **B-bus / ALU / C-bus** | registers | registers |
+| **Subroutines** | jumps | — (subset) | MSF/CAL/RET | jal/jalr/ret |
+| **Editable** | no (preset VHDL) | yes | yes | yes |
+
+The supported instructions, simulation fidelity, deliberate deviations and
+known limitations of each architecture are documented in
+**[`docs/ARCHITECTURES.md`](docs/ARCHITECTURES.md)**.
+
+### Microarchitecture & operating-system experiments
+
+New interactive models cover the pipeline and the OS/memory topics:
+
+<table>
+<tr>
+<td align="center"><img src="docs/images/ch3_pipeline.png" alt="Pipeline" width="330"><br><sub><b>Ch 3 — 5-stage pipeline</b>: hazards, forwarding, stalls</sub></td>
+<td align="center"><img src="docs/images/ch8_paging.png" alt="Paging" width="330"><br><sub><b>Ch 8 — demand paging</b>: FIFO / LRU / OPT faults</sub></td>
+</tr>
+</table>
+
+Also: **process states & round-robin scheduling** (Ch 7) and **memory
+allocation & fragmentation** (first/best/worst fit, Ch 8).
+
 ### …and more, organised by chapter
 
 <table>
@@ -93,10 +152,12 @@ three-Cs breakdown update — a real run of the Chapter 4 LRU cache simulator.
 </tr>
 </table>
 
-Twelve experiments span Chapters 2–13 (digital logic, the CPU datapath, caches,
-data representation, virtual memory, parallelism, performance and RISC-V). See
-the [Web interface section](#web-interface-make-web) for setup, remote access
-over SSH, and the security model.
+Sixteen chapter experiments plus the multi-architecture processor simulator
+span Chapters 2–13 (digital logic, the CPU datapath and pipeline, caches, data
+representation, virtual memory and paging, process scheduling, parallelism,
+performance and RISC-V). See the
+[Web interface section](#web-interface-make-web) for setup, remote access over
+SSH, and the security model.
 
 ## Philosophy
 
@@ -550,6 +611,42 @@ Work through a chapter after the corresponding lecture:
    folder, then open a waveform and watch the signals.
 5. Try the **Going further** experiments with `perf`, `godbolt.org`, and the
    simulators suggested in the textbook.
+
+## Citing this work
+
+If you use this repository in teaching or research, please cite it using the
+metadata in [`CITATION.cff`](CITATION.cff). A roadmap of possible future work is
+in [`ROADMAP.md`](ROADMAP.md).
+
+## Acknowledgements and attribution
+
+All code, VHDL, documentation and the web laboratory in this repository are
+**original work** by the author, released under the MIT License. They are
+*inspired by* — and credit — the following sources, but **do not reproduce**
+their copyrighted text, figures, HDL, microprogram files or software:
+
+- **nand2tetris** — the Hack CPU and IJVM ideas come from *The Elements of
+  Computing Systems* by Noam Nisan and Shimon Schocken
+  (<https://www.nand2tetris.org/>). The VHDL in this repository is an
+  independent re-implementation of the Hack chips and CPU.
+- **Mic-1 / IJVM** — the microarchitecture and the IJVM instruction set are from
+  Andrew S. Tanenbaum and Todd Austin, *Structured Computer Organization*. The
+  Mic-1 simulator in [`web/sim/mic1.py`](web/sim/mic1.py) is an educational
+  re-implementation of the datapath and a subset of the published microprogram;
+  no textbook or third-party microprogram file is included.
+- **TeachSim** — the TeachSim-inspired processor follows the programming model
+  and instruction syntax of the *CPU-OS Simulator* (<https://teach-sim.com/>).
+  The interpreter is an independent re-implementation, with deviations
+  documented in [`docs/ARCHITECTURES.md`](docs/ARCHITECTURES.md); no TeachSim
+  software, tutorial PDF or program files are included.
+- **RISC-V** — the RV32I subset follows the open *RISC-V Instruction Set Manual*
+  from RISC-V International.
+- **Agner Fog's optimization manuals** (<https://www.agner.org/optimize/>) are
+  cited as inspiration for the performance examples; no text is reproduced.
+
+Trademarks and copyrights belong to their respective owners. This repository
+contains **no** textbooks, examination materials, private lecture resources,
+credentials or personal data.
 
 ## License
 

@@ -93,6 +93,36 @@ async function cacheGif(page) {
   encodeGif(frames, path.join(L.GIFS, "cache.gif"), 1400);
 }
 
+async function simGif(page) {
+  console.log("gif: simulator (architecture switching)");
+  await page.setViewportSize({width: 1200, height: 860});
+  await page.evaluate(() => App.showSimulator(null));
+  await page.waitForSelector("#sim-arch");
+  const waitRun = () => page.waitForFunction(() => {
+    const s = document.getElementById("sim-status");
+    return s && !/Running/.test(s.textContent);
+  }, {timeout: 30000});
+  const frames = [];
+  // RISC-V
+  await page.selectOption("#sim-arch", "riscv"); await page.waitForTimeout(400);
+  await page.click("#sim-run"); await waitRun(); await page.waitForTimeout(250);
+  frames.push(await snap(page));
+  await page.click("#sim-inext"); await page.click("#sim-inext");
+  await page.waitForTimeout(150); frames.push(await snap(page));
+  // Mic-1
+  await page.selectOption("#sim-arch", "mic1"); await page.waitForTimeout(500);
+  frames.push(await snap(page));
+  await page.click("#sim-run"); await waitRun(); await page.waitForTimeout(250);
+  for (let i = 0; i < 4; i++) { await page.click("#sim-unext"); await page.waitForTimeout(160); }
+  frames.push(await snap(page));
+  // TeachSim
+  await page.selectOption("#sim-arch", "teachsim"); await page.waitForTimeout(500);
+  await page.click("#sim-run"); await waitRun(); await page.waitForTimeout(250);
+  await page.click("#sim-inext"); await page.click("#sim-inext");
+  await page.waitForTimeout(150); frames.push(await snap(page));
+  encodeGif(frames, path.join(L.GIFS, "simulator.gif"), 1300);
+}
+
 (async () => {
   fs.mkdirSync(L.GIFS, {recursive: true});
   const browser = await chromium.launch();
@@ -100,6 +130,7 @@ async function cacheGif(page) {
   await waveformGif(page);
   await cpuGif(page);
   await cacheGif(page);
+  await simGif(page);
   await browser.close();
   console.log("done.");
 })().catch((e) => { console.error(e); process.exit(1); });

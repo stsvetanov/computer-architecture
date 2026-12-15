@@ -16,6 +16,18 @@ const App = {
   buildNav(chapters, exps) {
     const nav = document.getElementById("nav");
     nav.innerHTML = "";
+
+    // Tools section (the multi-architecture processor simulator)
+    const th = document.createElement("div");
+    th.className = "nav-chapter";
+    th.textContent = "Processor Lab";
+    nav.appendChild(th);
+    const simBtn = document.createElement("button");
+    simBtn.className = "nav-item";
+    simBtn.textContent = "Processor Simulator (multi-arch)";
+    simBtn.onclick = () => this.showSimulator(simBtn);
+    nav.appendChild(simBtn);
+
     chapters.forEach(ch => {
       const h = document.createElement("div");
       h.className = "nav-chapter";
@@ -31,11 +43,21 @@ const App = {
     });
   },
 
+  showSimulator(btn) {
+    document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
+    if (btn) btn.classList.add("active");
+    document.getElementById("welcome").hidden = true;
+    document.getElementById("experiment").hidden = true;
+    document.getElementById("simulator").hidden = false;
+    Sim.show(document.getElementById("simulator"));
+  },
+
   select(exp, btn) {
     this.current = exp;
     document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
     if (btn) btn.classList.add("active");
     document.getElementById("welcome").hidden = true;
+    document.getElementById("simulator").hidden = true;
     const sec = document.getElementById("experiment");
     sec.hidden = false;
 
@@ -46,6 +68,7 @@ const App = {
     kind.className = "tag " + (isModel ? "model" : "real");
     document.getElementById("exp-desc").textContent = exp.description;
 
+    this.buildTheory(exp);
     this.buildParams(exp);
     this.buildQuestions(exp);
     document.getElementById("result").innerHTML = "";
@@ -98,6 +121,24 @@ const App = {
       wrap.appendChild(input);
       form.appendChild(wrap);
     });
+  },
+
+  buildTheory(exp) {
+    const box = document.getElementById("theory-box");
+    const t = exp.theory || {};
+    if (!t.objectives && !t.background) { box.hidden = true; return; }
+    box.hidden = false;
+    const esc = s => String(s == null ? "" : s)
+      .replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
+    let html = "";
+    if (t.objectives) html += "<h4>Learning objectives</h4><ul>" +
+      t.objectives.map(o => `<li>${esc(o)}</li>`).join("") + "</ul>";
+    if (t.background) html += `<h4>Background</h4><p>${esc(t.background)}</p>`;
+    if (t.observe) html += `<h4>What to observe</h4><p>${esc(t.observe)}</p>`;
+    if (t.interpret) html += `<h4>Interpreting the results</h4><p>${esc(t.interpret)}</p>`;
+    if (t.references) html += "<h4>References</h4><ul>" +
+      t.references.map(r => `<li>${esc(r)}</li>`).join("") + "</ul>";
+    document.getElementById("theory-body").innerHTML = html;
   },
 
   buildQuestions(exp) {

@@ -9,6 +9,10 @@ const Viz = (() => {
     if (html != null) e.innerHTML = html;
     return e;
   }
+  function esc(x) {
+    return String(x == null ? "" : x).replace(/[&<>]/g,
+      c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
+  }
   function kv(pairs) {
     const d = h("div", {class: "kv"});
     pairs.forEach(([k, v]) => d.appendChild(h("div", null, `${k}: <b>${v}</b>`)));
@@ -30,7 +34,8 @@ const Viz = (() => {
     ({
       ch4_cache: cache, ch5_datarep: datarep, ch8_translate: translate,
       ch9_amdahl: amdahl, ch9_topology: topology, ch11_roofline: roofline,
-      ch13_decode: decode,
+      ch13_decode: decode, ch3_pipeline: pipeline, ch7_procstates: procstates,
+      ch8_memalloc: memalloc, ch8_paging: paging,
     }[id] || fallback)(el, data);
   }
   function fallback(el, data) { el.appendChild(h("pre", null, JSON.stringify(data, null, 2))); }
@@ -153,6 +158,119 @@ const Viz = (() => {
     el.appendChild(table(
       ["opcode", "rd", "funct3", "rs1", "rs2", "funct7"],
       [["0x" + f.opcode.toString(16), f.rd, f.funct3, f.rs1, f.rs2, "0x" + f.funct7.toString(16)]]));
+  }
+
+  // ---- Chapter 3: pipeline ----
+  function pipeline(el, d) {
+    el.appendChild(kv([["cycles", d.ncycles], ["bubbles (stalls)", d.bubbles],
+      ["CPI", d.cpi], ["forwarding", d.forwarding ? "on" : "off"],
+      ["ideal (no hazards)", d.ideal_cycles + " cycles"]]));
+    const scol = {IF: "#5aa9ff", ID: "#7ad1a8", EX: "#ffb86b",
+                  MEM: "#c08cff", WB: "#6b7585"};
+    let html = "<table class='pipe'><tr><th class=l>instruction</th>";
+    for (let c = 0; c < d.ncycles; c++) html += `<th>${c}</th>`;
+    html += "</tr>";
+    d.rows.forEach(r => {
+      html += `<tr><td class=l><code>${r.text}</code></td>`;
+      for (let c = 0; c < d.ncycles; c++) {
+        const st = r.stages[c];
+        html += st ? `<td style="background:${scol[st]};color:#05101f;font-weight:600">${st}</td>`
+                   : "<td></td>";
+      }
+      html += "</tr>";
+    });
+    html += "</table>";
+    el.appendChild(h("div", {class: "scrollx"}, html));
+    if (d.notes.length) el.appendChild(h("div", {class: "note"},
+      "Hazards: " + d.notes.map(n => `instr ${n.i} (${esc(n.reason)})`).join("; ")));
+  }
+
+  // ---- Chapter 7: process states + scheduling ----
+  function procstates(el, d) {
+    el.appendChild(kv([["quantum", d.quantum], ["timeline length", d.gantt.length]]));
+    // Gantt chart
+    const pcol = {P1: "#5aa9ff", P2: "#7ad1a8", P3: "#ffb86b", P4: "#c08cff",
+                  idle: "#2b303c"};
+    let g = "<div class='gantt'>";
+    d.gantt.forEach((pid, t) => {
+      g += `<div class="gcell" style="background:${pcol[pid] || "#333"};color:#05101f" title="t=${t}">${pid === "idle" ? "" : pid}</div>`;
+    });
+    g += "</div><div class='note'>CPU timeline (Gantt): which process runs each tick</div>";
+    el.appendChild(h("div", null, "<h3 style='font-size:14px;margin:10px 0 4px'>CPU schedule</h3>" + g));
+    // state grid
+    const scol = {new: "#2b303c", ready: "#5aa9ff", running: "#7ad1a8",
+                  waiting: "#ffb86b", done: "#3a2030"};
+    let html = "<h3 style='font-size:14px;margin:12px 0 4px'>Process states</h3>" +
+      "<table class='pipe'><tr><th class=l>t</th>";
+    d.pids.forEach(p => html += `<th>${p}</th>`);
+    html += "</tr>";
+    d.states.forEach(s => {
+      html += `<tr><td class=l>${s.t}</td>`;
+      d.pids.forEach(p => {
+        const st = s.procs[p];
+        html += `<td style="background:${scol[st] || "#222"};font-size:10px">${st ? st[0].toUpperCase() : ""}</td>`;
+      });
+      html += "</tr>";
+    });
+    html += "</table>";
+    el.appendChild(h("div", {class: "scrollx"}, html));
+    el.appendChild(h("div", {class: "note"},
+      "States: R=ready, r(running)=green, W=waiting(I/O), D=done. Transitions: " +
+      d.transitions.join("; ")));
+  }
+
+  // ---- Chapter 8: memory allocation ----
+  function memalloc(el, d) {
+    el.appendChild(kv([["policy", d.policy], ["memory size", d.size],
+      ["free total", d.free_total], ["free holes", d.holes],
+      ["largest hole", d.largest_hole]]));
+    el.appendChild(h("h3", {style: "font-size:14px;margin:10px 0 4px"},
+      "Final memory map"));
+    el.appendChild(memBar(d.final, d.size));
+    let html = "<table><tr><th class=l>step</th><th class=l>action</th>" +
+      "<th class=l>result</th></tr>";
+    d.log.forEach(s => {
+      html += `<tr><td class=l>${s.step}</td><td class=l>${esc(s.action)}</td>` +
+        `<td class=l>${esc(s.result)}</td></tr>`;
+    });
+    html += "</table>";
+    el.appendChild(h("details", null,
+      "<summary>Allocation log</summary>" + html));
+  }
+  function memBar(segs, size) {
+    let html = "<div class='membar'>";
+    segs.forEach(s => {
+      const w = (100 * s.size / size).toFixed(1);
+      const cls = s.free ? "free" : "used";
+      const label = s.free ? `free ${s.size}` : `#${s.id} (${s.size})`;
+      html += `<div class="mseg ${cls}" style="width:${w}%" title="start ${s.start}, size ${s.size}">${label}</div>`;
+    });
+    html += "</div>";
+    return h("div", null, html);
+  }
+
+  // ---- Chapter 8: paging ----
+  function paging(el, d) {
+    el.appendChild(kv([["policy", d.policy.toUpperCase()], ["frames", d.frames],
+      ["page faults", d.faults], ["hits", d.hits],
+      ["fault rate", d.fault_rate + "%"]]));
+    let html = "<table class='pipe'><tr><th class=l>reference</th>";
+    d.steps.forEach(s => html += `<th class="${s.hit ? "" : "pf"}">${s.ref}</th>`);
+    html += "</tr>";
+    for (let f = 0; f < d.frames; f++) {
+      html += `<tr><td class=l>frame ${f}</td>`;
+      d.steps.forEach(s => {
+        const v = s.frames[f];
+        html += `<td>${v === undefined ? "" : v}</td>`;
+      });
+      html += "</tr>";
+    }
+    html += "<tr><td class=l>fault?</td>";
+    d.steps.forEach(s => html += `<td class="${s.hit ? "hit" : "miss"}">${s.hit ? "·" : "F"}</td>`);
+    html += "</tr></table>";
+    el.appendChild(h("div", {class: "scrollx"}, html));
+    el.appendChild(h("div", {class: "note"},
+      "F = page fault; columns in red are faults. OPT is the theoretical minimum."));
   }
 
   // ---- proc experiments ----

@@ -23,6 +23,7 @@ import runner
 import vcd as vcd_mod
 import cputrace
 import reuse
+import osmodels
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -403,9 +404,276 @@ EXPERIMENTS = [
             "Try 0x00008067 (ret). What real instruction is it?",
         ],
     },
+    # ---- Chapter 3: pipeline (microarchitecture experiment) ----
+    {
+        "id": "ch3_pipeline", "chapter": 3, "kind": "json",
+        "title": "Five-stage pipeline (model)",
+        "handler": lambda p: osmodels.pipeline(p["program"], p["forwarding"]),
+        "description": "Visualise a classic IF/ID/EX/MEM/WB pipeline on a short "
+                       "instruction sequence. Toggle data forwarding and see how "
+                       "hazards insert stalls (bubbles).",
+        "params": [
+            {"name": "program", "type": "enum",
+             "choices": ["independent", "raw", "loaduse", "branch"],
+             "default": "raw", "label": "Instruction sequence"},
+            {"name": "forwarding", "type": "bool", "default": True,
+             "label": "Data forwarding"},
+        ],
+        "questions": [
+            "For the 'raw' chain, how many bubbles appear with and without "
+            "forwarding?",
+            "Why does 'loaduse' still stall one cycle even with forwarding?",
+            "Which pipeline registers carry the forwarded value?",
+        ],
+    },
+    # ---- Chapter 7: process states + scheduling (OS experiment) ----
+    {
+        "id": "ch7_procstates", "chapter": 7, "kind": "json",
+        "title": "Process states & round-robin scheduling (model)",
+        "handler": lambda p: osmodels.scheduler(p["quantum"]),
+        "description": "Four processes alternate CPU and I/O bursts under a "
+                       "round-robin scheduler. Watch the ready/running/waiting "
+                       "states and the CPU timeline (Gantt chart).",
+        "params": [
+            {"name": "quantum", "type": "int", "default": 2, "min": 1, "max": 8,
+             "label": "Time quantum"},
+        ],
+        "questions": [
+            "Which state transitions occur when the quantum expires vs when a "
+            "process starts I/O?",
+            "How does a larger quantum change context switches and response "
+            "time?",
+            "When is the CPU idle, and why?",
+        ],
+    },
+    # ---- Chapter 8: memory allocation (OS experiment) ----
+    {
+        "id": "ch8_memalloc", "chapter": 8, "kind": "json",
+        "title": "Memory allocation & fragmentation (model)",
+        "handler": lambda p: osmodels.mem_alloc(p["policy"]),
+        "description": "Apply first-fit, best-fit or worst-fit to the same "
+                       "sequence of allocate/free requests and compare the "
+                       "resulting external fragmentation.",
+        "params": [
+            {"name": "policy", "type": "enum",
+             "choices": ["first", "best", "worst"], "default": "first",
+             "label": "Placement policy"},
+        ],
+        "questions": [
+            "Which policy leaves the largest single free hole here?",
+            "Define external fragmentation. Which policy tends to create many "
+            "small holes?",
+            "How would compaction help, and what does it cost?",
+        ],
+    },
+    # ---- Chapter 8: demand paging (OS experiment) ----
+    {
+        "id": "ch8_paging", "chapter": 8, "kind": "json",
+        "title": "Demand paging & page replacement (model)",
+        "handler": lambda p: osmodels.paging(p["refs"], p["frames"], p["policy"]),
+        "description": "Run a page reference string through a small set of "
+                       "frames with FIFO, LRU or optimal (OPT) replacement and "
+                       "count the page faults.",
+        "params": [
+            {"name": "refs", "type": "str",
+             "default": "7 0 1 2 0 3 0 4 2 3 0 3 2", "label": "Reference string"},
+            {"name": "frames", "type": "int", "default": 3, "min": 1, "max": 8,
+             "label": "Number of frames"},
+            {"name": "policy", "type": "enum", "choices": ["fifo", "lru", "opt"],
+             "default": "lru", "label": "Replacement policy"},
+        ],
+        "questions": [
+            "Order FIFO, LRU and OPT by page faults. Why is OPT a lower bound?",
+            "Add a frame: do faults always decrease? (Look up Belady's "
+            "anomaly for FIFO.)",
+            "How does the reference string's locality affect the fault rate?",
+        ],
+    },
 ]
 
 BY_ID = {e["id"]: e for e in EXPERIMENTS}
+
+# Concise theoretical background shown in an expandable panel for each
+# experiment (learning objectives / background / what to observe / how to
+# interpret / references). Exercises are the per-experiment "questions".
+THEORY = {
+    "ch2_waveform": {
+        "objectives": ["Read a digital waveform: levels, edges and multi-bit buses.",
+                       "Relate the ALU control bits to the operation performed."],
+        "background": "A waveform plots each signal's value against time. A "
+                      "1-bit signal is a level (0/1); a bus is shown as a value "
+                      "box (binary/decimal/hex). A testbench drives inputs and "
+                      "GHDL records every signal.",
+        "observe": "At each time step the ALU inputs (x, y) and control bits "
+                   "determine the result bus; zr/ng flag zero and negative.",
+        "interpret": "This is a real hardware (VHDL) simulation; time is in "
+                     "simulated nanoseconds, not wall-clock time.",
+        "references": ["Textbook Chapter 2; nand2tetris projects 1-3."]},
+    "ch2_logic": {
+        "objectives": ["Build intuition for gates, a multiplexer and the ALU.",
+                       "Set ALU control bits to produce specific operations."],
+        "background": "Boolean logic gates combine 0/1 inputs; a multiplexer "
+                      "selects one input; the Hack ALU computes 18 functions of "
+                      "two 16-bit inputs from six control bits.",
+        "observe": "Toggling inputs/control bits immediately updates the truth "
+                   "tables and the ALU output.",
+        "interpret": "This is an illustrative client-side model; the real "
+                     "hardware is the VHDL and gates.c.",
+        "references": ["Textbook Chapter 2."]},
+    "ch3_cpu": {
+        "objectives": ["Trace the fetch-decode-execute cycle on a real CPU.",
+                       "Follow PC, registers, ALU and control signals."],
+        "background": "The Hack CPU executes one instruction per clock cycle. "
+                      "A-instructions load A; C-instructions compute with the "
+                      "ALU, store into A/D/M and may jump.",
+        "observe": "Step the cycles and watch the program counter, A/D "
+                   "registers and the memory write bus build the result.",
+        "interpret": "Steps here are real hardware clock cycles (VHDL), unlike "
+                     "the functional simulators.",
+        "references": ["Textbook Chapter 3; nand2tetris project 5."]},
+    "ch3_waveform": {
+        "objectives": ["Inspect the CPU's internal signals as waveforms."],
+        "background": "The same program as the step view, shown as raw signals: "
+                      "pc, the instruction, the A/D registers and the write bus.",
+        "observe": "Select pc and watch it jump back at the end of each loop "
+                   "iteration.",
+        "interpret": "A hardware (VHDL) simulation.",
+        "references": ["Textbook Chapter 3."]},
+    "ch4_cache": {
+        "objectives": ["See how hits/misses depend on geometry and access order.",
+                       "Classify misses as compulsory, capacity or conflict."],
+        "background": "A cache stores recently used blocks. An address splits "
+                      "into tag | index | offset. Set-associative placement and "
+                      "LRU replacement decide what stays. The 'three Cs' explain "
+                      "why misses happen.",
+        "observe": "Sequential access reuses each line (high hit rate); strided "
+                   "or random access misses far more.",
+        "interpret": "A real simulation of the Chapter 4 cache model (hit/miss "
+                     "counts are exact, not timings).",
+        "references": ["Textbook Chapter 4."]},
+    "ch5_datarep": {
+        "objectives": ["Convert between binary, hex, two's complement and float.",
+                       "Understand endianness and IEEE-754 fields."],
+        "background": "Integers use two's complement; 32-bit floats use IEEE-754 "
+                      "(sign, 8-bit exponent with bias 127, 23-bit fraction). "
+                      "Endianness is the byte order in memory.",
+        "observe": "Negative integers are all-ones at the top; the float fields "
+                   "decode to the shown value.",
+        "interpret": "These conversions are exact (computed with struct).",
+        "references": ["Textbook Chapter 5."]},
+    "ch8_translate": {
+        "objectives": ["Split a virtual address into page number and offset.",
+                       "Form the physical address from a page-table entry."],
+        "background": "Paging maps virtual pages to physical frames. The offset "
+                      "(low bits) is unchanged; the page number indexes the page "
+                      "table (one or two levels) to find the frame.",
+        "observe": "Changing the address within a page keeps the frame; crossing "
+                   "a page boundary changes the page number.",
+        "interpret": "An exact decomposition using a chosen frame (a model of "
+                     "the translation mechanism).",
+        "references": ["Textbook Chapter 8."]},
+    "ch9_amdahl": {
+        "objectives": ["Predict speedup from the parallel fraction p.",
+                       "Explain why a serial part caps the speedup."],
+        "background": "Amdahl's law: S(N) = 1 / ((1-p) + p/N). As N grows the "
+                      "speedup approaches the ceiling 1/(1-p).",
+        "observe": "Even 95%-parallel code caps at 20x; the curve flattens as N "
+                   "increases.",
+        "interpret": "An analytical model (ignores communication/overhead).",
+        "references": ["Textbook Chapter 9."]},
+    "ch9_topology": {
+        "objectives": ["Compare interconnect topologies by degree, diameter, "
+                       "bisection width and link count."],
+        "background": "A network's diameter bounds worst-case latency; bisection "
+                      "width bounds global bandwidth; degree and links measure "
+                      "cost.",
+        "observe": "The hypercube keeps both degree and diameter small (log n); "
+                   "the mesh grows as sqrt(n).",
+        "interpret": "Exact graph metrics (a model, not a measurement).",
+        "references": ["Textbook Chapter 9."]},
+    "ch11_matmul": {
+        "objectives": ["Measure how loop order and blocking affect speed.",
+                       "Connect the speedups to cache behaviour."],
+        "background": "Matrix multiply is memory-bound when written naively. "
+                      "Reordering loops (ikj) and blocking improve locality so "
+                      "more work happens per cache miss.",
+        "observe": "ikj is several times faster than ijk; a good block size "
+                   "keeps a tile in cache.",
+        "interpret": "These are REAL measurements (GFLOP/s) on this machine; "
+                     "they vary by CPU and compiler.",
+        "references": ["Textbook Chapters 4 and 11."]},
+    "ch11_roofline": {
+        "objectives": ["Place kernels on the roofline and read their limit.",
+                       "Compute the ridge point of a machine."],
+        "background": "Attainable = min(peak compute, bandwidth x arithmetic "
+                      "intensity). Low-intensity kernels are memory-bound; "
+                      "high-intensity ones are compute-bound.",
+        "observe": "The dot product sits on the bandwidth slope; a blocked "
+                   "matmul reaches the compute ceiling.",
+        "interpret": "A model using the peak/bandwidth you enter.",
+        "references": ["Textbook Chapter 11."]},
+    "ch13_decode": {
+        "objectives": ["Decode a RISC-V instruction word into fields + assembly."],
+        "background": "RV32I instructions are 32 bits in one of six formats. The "
+                      "opcode and funct fields select the operation; register "
+                      "and immediate fields are at fixed positions.",
+        "observe": "The same opcode bits appear for a whole instruction class; "
+                   "immediates are assembled from scattered bit ranges.",
+        "interpret": "An exact decode (the Chapter 13 decoder).",
+        "references": ["Textbook Chapters 5 and 13; the RISC-V ISA manual."]},
+    "ch3_pipeline": {
+        "objectives": ["Read a pipeline diagram (stage x cycle).",
+                       "Explain data and control hazards, stalls and forwarding."],
+        "background": "A 5-stage pipeline (IF, ID, EX, MEM, WB) overlaps "
+                      "instructions, ideally finishing one per cycle. A "
+                      "read-after-write dependency is a data hazard; forwarding "
+                      "sends a result straight from one stage to another, but a "
+                      "load-use hazard still needs one bubble. A branch causes a "
+                      "control hazard.",
+        "observe": "With forwarding the dependent chain runs without stalls; "
+                   "without it, each dependency inserts bubbles.",
+        "interpret": "A timing MODEL with textbook assumptions (register file "
+                     "written in WB and read in ID in the same cycle). Not a "
+                     "measurement.",
+        "references": ["Textbook Chapter 3; Hennessy & Patterson, Appendix C."]},
+    "ch7_procstates": {
+        "objectives": ["Follow the ready/running/waiting process states.",
+                       "See how round-robin scheduling time-slices the CPU."],
+        "background": "A process is new, then ready, running, waiting (blocked "
+                      "on I/O) or terminated. The scheduler dispatches a ready "
+                      "process; round-robin preempts it after a time quantum. "
+                      "I/O moves it to waiting until the device completes.",
+        "observe": "The Gantt chart shows which process holds the CPU each tick; "
+                   "the state grid shows transitions as the quantum expires or "
+                   "I/O starts/completes.",
+        "interpret": "An illustrative OS model (abstract time units).",
+        "references": ["TeachSim Process States tutorial; textbook Chapter 7."]},
+    "ch8_memalloc": {
+        "objectives": ["Compare first-/best-/worst-fit placement.",
+                       "Explain external fragmentation."],
+        "background": "A memory allocator places each request in a free hole. "
+                      "First-fit takes the first large-enough hole; best-fit the "
+                      "smallest; worst-fit the largest. Freed blocks merge with "
+                      "neighbours. Leftover small holes are external "
+                      "fragmentation.",
+        "observe": "The same requests leave different hole patterns; best-fit "
+                   "often leaves one large hole, worst-fit many medium ones.",
+        "interpret": "A deterministic model of the placement policies.",
+        "references": ["TeachSim Memory Management tutorial; textbook Chapter 8."]},
+    "ch8_paging": {
+        "objectives": ["Simulate demand paging with page replacement.",
+                       "Compare FIFO, LRU and optimal (OPT) page faults."],
+        "background": "With demand paging, a reference to a page not in a frame "
+                      "causes a page fault and, if memory is full, a replacement. "
+                      "FIFO evicts the oldest page, LRU the least-recently-used, "
+                      "OPT the one used farthest in the future (an unrealisable "
+                      "lower bound).",
+        "observe": "OPT has the fewest faults, then usually LRU, then FIFO; "
+                   "adding frames usually (but not always) helps.",
+        "interpret": "A model of the replacement algorithms (fault counts are "
+                     "exact for the given reference string).",
+        "references": ["Textbook Chapter 8; Belady's anomaly for FIFO."]},
+}
 
 
 def public_list():
@@ -416,6 +684,7 @@ def public_list():
             "id": e["id"], "chapter": e["chapter"], "kind": e["kind"],
             "title": e["title"], "description": e["description"],
             "questions": e.get("questions", []),
+            "theory": THEORY.get(e["id"], {}),
             "params": [{k: v for k, v in spec.items()}
                        for spec in e.get("params", [])],
         })

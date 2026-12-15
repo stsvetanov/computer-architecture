@@ -111,3 +111,89 @@ canvas { display: block; width: 100%; }
 .flags span.on { color: #05101f; background: var(--accent2); border-color: var(--accent2); }
 .stepbar { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
 .stepbar input[type=range] { flex: 1; }
+
+/* ---- pipeline / scheduler / memory / paging visualisations ---- */
+.scrollx { overflow-x: auto; max-width: 100%; }
+table.pipe { font-size: 12px; }
+table.pipe th, table.pipe td { padding: 3px 7px; text-align: center; min-width: 26px; }
+table.pipe th.pf { color: var(--bad); }
+.gantt { display: flex; flex-wrap: wrap; gap: 2px; }
+.gcell { width: 26px; height: 26px; display: flex; align-items: center;
+  justify-content: center; font-size: 11px; font-weight: 600; border-radius: 3px; }
+.membar { display: flex; height: 40px; border: 1px solid var(--line);
+  border-radius: 6px; overflow: hidden; margin: 6px 0; font-size: 11px; }
+.mseg { display: flex; align-items: center; justify-content: center;
+  border-right: 1px solid #0b0d12; overflow: hidden; white-space: nowrap; }
+.mseg.free { background: #1b2430; color: var(--muted); }
+.mseg.used { background: #24406a; color: #cfe0ff; }
+
+/* ---- multi-architecture processor simulator ---- */
+.sim-top { display: flex; align-items: center; gap: 14px; margin: 10px 0; flex-wrap: wrap; }
+.sim-top select { background: var(--panel2); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+.sim-layout { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.sim-left { flex: 1 1 420px; min-width: 360px; }
+.sim-right { flex: 1 1 420px; min-width: 340px; }
+.sim-prog-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 4px; }
+.sim-prog-head select { background: var(--panel2); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
+.sim-code { width: 100%; height: 230px; background: #0b0d12; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+  font-family: var(--mono); font-size: 13px; resize: vertical; }
+.sim-code[readonly] { opacity: .75; }
+.sim-controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; align-items: center; }
+.sim-controls button { padding: 6px 10px; font-size: 13px; background: var(--panel2);
+  color: var(--ink); border: 1px solid var(--line); font-weight: 500; }
+.sim-controls button#sim-run { background: var(--accent); color: #05101f; font-weight: 600; }
+.sim-controls button#sim-play { background: var(--accent2); color: #05101f; font-weight: 600; }
+.sim-controls .spd { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+.sim-inlabel { font-size: 12px; color: var(--muted); display: block; margin: 6px 0; }
+.sim-inlabel input { background: var(--panel2); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 8px; font: inherit; margin-left: 6px; }
+.sim-listing { margin-top: 10px; }
+.listing { font-family: var(--mono); font-size: 12.5px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 8px 8px 36px;
+  max-height: 260px; overflow: auto; }
+.listing li { padding: 1px 4px; border-radius: 4px; }
+.listing li.cur { background: #24406a; color: #fff; }
+.sim-note { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 12px; font-size: 13px; margin-bottom: 10px; min-height: 20px; }
+.sim-panels { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.sim-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 12px; margin-bottom: 12px; flex: 1 1 200px; }
+.sim-panel h3, .dp h3 { font-size: 13px; margin: 2px 0 8px; color: var(--muted); }
+#sim-regs { flex: 1 1 320px; }
+.reg-group { margin-bottom: 8px; }
+.reg-group-h { font-size: 10px; text-transform: uppercase; color: var(--accent);
+  letter-spacing: .05em; margin: 4px 0; }
+.reg { display: flex; justify-content: space-between; gap: 8px; font-family: var(--mono);
+  font-size: 12.5px; padding: 2px 6px; border-radius: 5px; border: 1px solid transparent; }
+.reg .rn { color: var(--muted); }
+.reg .rv { color: var(--accent2); }
+.reg .hx { color: #6b7585; font-size: 11px; }
+.reg.changed { background: #1d2b22; border-color: var(--accent2); }
+.reg.changed .rv { color: #9effc9; }
+.stackview { display: flex; flex-direction: column; gap: 3px; font-family: var(--mono); font-size: 13px; }
+.scell { background: var(--panel2); border: 1px solid var(--line); border-radius: 5px;
+  padding: 3px 8px; text-align: right; }
+.scell.top { border-color: var(--accent2); color: #9effc9; }
+.dp { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 12px; margin-bottom: 12px; }
+.dp-flow { display: flex; gap: 8px; flex-wrap: wrap; }
+.dp-box { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px;
+  padding: 5px 9px; min-width: 70px; }
+.dp-box.active { border-color: var(--accent); background: #16233a; }
+.dp-box .dp-l { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+.dp-box .dp-v { font-family: var(--mono); font-size: 13px; color: var(--accent2); }
+#sim-theory-body h4 { font-size: 13px; margin: 12px 0 4px; color: var(--accent); }
+#sim-theory-body dl { margin: 4px 0; } #sim-theory-body dt { font-weight: 600; font-size: 13px; }
+#sim-theory-body dd { margin: 0 0 6px 14px; color: var(--muted); font-size: 13px; }
+.theory { margin: 10px 0 14px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); padding: 6px 14px; }
+.theory summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+#theory-body h4 { font-size: 13px; margin: 12px 0 4px; color: var(--accent); }
+#theory-body p { color: var(--muted); max-width: 72ch; }
+#theory-body ul { margin: 4px 0; color: var(--ink); }
+.cmp-btn { margin-top: 8px; background: var(--panel2); color: var(--ink);
+  border: 1px solid var(--line); font-size: 13px; font-weight: 500; }
+#sim-compare-out { margin-top: 6px; }

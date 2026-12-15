@@ -21,11 +21,19 @@ results are labelled **real** (an actual simulation/measurement) or **model**
 - **Hack CPU, step by step (Ch 3).** Run a real program and step through the
   recorded trace: program counter, disassembled instruction, A/D registers,
   ALU output, control signals, and data-memory writes.
+- **A multi-architecture processor simulator** (RISC-V, TeachSim, Mic-1/IJVM
+  and the VHDL Hack CPU) with a common interface, step/micro-step execution, a
+  datapath view, example programs and a cross-architecture comparison.
 - **Interactive experiments** that reuse the chapter code: cache simulator
   (Ch 4), data representation (Ch 5), address translation (Ch 8), Amdahl's law
   and interconnect topologies (Ch 9), matrix-multiply benchmark and the
   roofline model (Ch 11), and the RISC-V decoder (Ch 13), plus a client-side
   logic/ALU model (Ch 2).
+- **Microarchitecture & OS models**: a 5-stage pipeline with hazards and
+  forwarding (Ch 3), process states & round-robin scheduling (Ch 7), memory
+  allocation & fragmentation and demand paging (Ch 8).
+- **Theory panels** on every experiment: learning objectives, background, what
+  to observe, how to interpret the results, and references.
 
 ## Architecture
 
@@ -33,14 +41,55 @@ results are labelled **real** (an actual simulation/measurement) or **model**
 web/
 ├── server.py        entry point: Flask if installed, else a stdlib server
 ├── api.py           HTTP-agnostic request dispatch (shared by both servers)
-├── experiments.py   the whitelist of experiments + parameter validation
+├── experiments.py   the whitelist of experiments + parameter validation + theory
 ├── runner.py        safe subprocess execution (timeout + resource limits)
 ├── vcd.py           VCD waveform parser
 ├── cputrace.py      builds the Hack CPU step trace from a VCD
 ├── reuse.py         imports and calls the existing chapter modules
+├── osmodels.py      pipeline / scheduler / memory / paging models
+├── sim/             the multi-architecture processor simulator
+│   ├── base.py      Architecture abstraction + registry + snapshot model
+│   ├── riscv.py     RV32I assembler + interpreter
+│   ├── teachsim.py  TeachSim register machine
+│   ├── mic1.py      Mic-1 microarchitecture running IJVM microcode
+│   ├── hack.py      Hack metadata (executed via the VHDL pipeline)
+│   └── tests/       automated tests for every architecture
 ├── requirements.txt Flask (optional)
-└── static/          index.html, css/, js/ (wave.js, cpu.js, viz.js, app.js)
+└── static/          index.html, css/, js/ (wave.js, cpu.js, viz.js, sim.js, app.js)
 ```
+
+## Multi-architecture processor simulator
+
+The `sim/` package implements a small, modular architecture simulator. Each
+architecture (RISC-V RV32I, TeachSim, Mic-1/IJVM, and the VHDL Hack CPU) is an
+`Architecture` subclass that exposes metadata (registers, instructions,
+addressing modes, example programs, theory, datapath) and, for the functional
+ones, an **assembler and interpreter written in Python**. Assembling and running
+a program produces a list of immutable *snapshots* (one per step) that the
+browser steps through — the server holds no execution state.
+
+- **RISC-V / TeachSim**: one snapshot per instruction (functional simulation).
+- **Mic-1**: one snapshot per **microinstruction**, driven by the real IJVM
+  microprogram; snapshots are flagged at IJVM-instruction boundaries so you can
+  also step one IJVM instruction at a time.
+- **Hack**: executed by GHDL (VHDL hardware simulation); the recorded trace is
+  converted to the same snapshot format.
+
+**Security:** student programs are **never executed as native code**. Each
+architecture has its own parser and interpreter; the API validates the program
+length, input length and step limit, and every interpreter is bounded by a
+maximum step count. The API endpoints are `/api/arch/list`, `/api/arch/<id>`
+(metadata) and `/api/arch/<id>/run`.
+
+Run the automated tests with:
+
+```bash
+python3 web/sim/tests/test_sim.py
+```
+
+To add an architecture, subclass `Architecture` in a new `sim/<name>.py`, decorate
+it with `@register`, and import it in `sim/__init__.py` — the UI and API pick it
+up automatically. This is how x86, ARM, AVR or MIPS could be added later.
 
 The backend logic (parsing, running, reuse) is dependency-free; the server is a
 thin adapter. **Flask is preferred** (requested, and in `requirements.txt`);

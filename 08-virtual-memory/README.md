@@ -10,6 +10,11 @@ by hand, and the performance cost of missing in the TLB.
 > These experiments need Linux. Use **WSL** on Windows (the whole repository
 > targets WSL). macOS/Windows alternatives are noted in the book.
 
+> **Interactive OS/memory models (`make web`).** The web interface adds
+> browser experiments for **demand paging & page replacement** (FIFO / LRU /
+> OPT page faults) and **memory allocation & fragmentation** (first/best/worst
+> fit), complementing the command-line tools below.
+
 ## Examples
 
 | File | Language | What it demonstrates |

@@ -21,6 +21,13 @@ prediction**.
 > below is the software model of the same fetch-decode-execute loop; the VHDL is
 > the hardware. Watch the two side by side.
 
+> **Multi-architecture simulator (`make web`).** The web interface's
+> *Processor Simulator* runs programs on four processors — Hack, the
+> microprogrammed **Mic-1/IJVM** (step one microinstruction at a time and watch
+> the datapath), TeachSim and RISC-V — and compares the same task across them.
+> It also includes an interactive **5-stage pipeline** experiment (data/control
+> hazards, forwarding and stalls). See [`web/`](../web/).
+
 ## Prerequisites
 
 `gcc`, `make`, `python3`. The `make perf` target additionally needs Linux

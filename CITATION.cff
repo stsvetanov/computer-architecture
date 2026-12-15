@@ -1,0 +1,38 @@
+cff-version: 1.2.0
+message: "If you use this software or its teaching materials, please cite it as below."
+title: "Computer Architecture: Practical Examples and Interactive Web Laboratory"
+abstract: >-
+  A collection of small, self-contained programming examples, experiments and
+  simulations accompanying an undergraduate Computer Architecture course,
+  organised by textbook chapter. It includes C, C++, Python, x86-64 and RISC-V
+  assembly and VHDL examples, GHDL/GTKWave hardware simulations, and a
+  dependency-free, browser-based interactive laboratory with a
+  multi-architecture processor simulator (Hack, Mic-1/IJVM, TeachSim and
+  RISC-V RV32I) and interactive experiments for caches, virtual memory,
+  pipelines, scheduling, parallelism and performance.
+type: software
+authors:
+  - family-names: Tsvetanov
+    given-names: Simeon
+    email: simeon.tsvetanov@gmail.com
+    affiliation: "Sofia University, Faculty of Mathematics and Informatics"
+    orcid: "https://orcid.org/0000-0001-8286-4301"
+version: "1.0.0"
+date-released: "2026-12-15"
+license: MIT
+repository-code: "https://github.com/stsvetanov/computer-architecture"
+url: "https://github.com/stsvetanov/computer-architecture"
+keywords:
+  - computer architecture
+  - computer science education
+  - processor simulator
+  - RISC-V
+  - Mic-1
+  - IJVM
+  - nand2tetris
+  - VHDL
+  - GHDL
+  - microarchitecture
+  - cache memory
+  - virtual memory
+  - operating systems

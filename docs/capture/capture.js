@@ -38,11 +38,34 @@ const SHOTS = [
   {id: "ch11_matmul", params: {n: 256, block: 32}, timeout: 120000},
   {id: "ch11_roofline", params: {peak: 100, bw: 25}},
   {id: "ch13_decode", params: {word: "0x00C68633"}},
+  {id: "ch3_pipeline", params: {program: "raw", forwarding: true}},
+  {id: "ch7_procstates", params: {quantum: 2}},
+  {id: "ch8_memalloc", params: {policy: "best"}},
+  {id: "ch8_paging", params: {refs: "7 0 1 2 0 3 0 4 2 3 0 3 2", frames: 3, policy: "lru"}},
 ];
 
 async function shoot(page, id, file) {
   const el = await page.$("#experiment");
   await el.screenshot({path: path.join(L.IMAGES, file)});
+  console.log("  wrote", file);
+}
+
+async function simShot(page, arch, file, micro) {
+  await page.evaluate(() => App.showSimulator(null));
+  await page.waitForSelector("#sim-arch");
+  await page.selectOption("#sim-arch", arch);
+  await page.waitForTimeout(500);
+  await page.click("#sim-run");
+  await page.waitForFunction(() => {
+    const s = document.getElementById("sim-status");
+    return s && !/Running/.test(s.textContent);
+  }, {timeout: 30000});
+  await page.waitForTimeout(300);
+  for (let i = 0; i < (micro ? 6 : 2); i++) {
+    await page.click(micro ? "#sim-unext" : "#sim-inext");
+    await page.waitForTimeout(120);
+  }
+  await page.screenshot({path: path.join(L.IMAGES, file)});
   console.log("  wrote", file);
 }
 
@@ -80,6 +103,19 @@ async function shoot(page, id, file) {
     pattern: "random", n: 999999});
   await L.run(page).catch(() => {});
   await shoot(page, "error", "ch4_cache_error.png");
+
+  // ---- the multi-architecture processor simulator ----
+  await simShot(page, "mic1", "sim_mic1.png", true);
+  await simShot(page, "riscv", "sim_riscv.png", false);
+  await simShot(page, "teachsim", "sim_teachsim.png", false);
+  // comparison table (screenshot the compare output, not the hidden #experiment)
+  await page.click("#sim-compare");
+  await page.waitForFunction(() => document.querySelector("#sim-compare-out table"),
+    {timeout: 30000});
+  await page.waitForTimeout(400);
+  await (await page.$("#sim-compare-out")).screenshot(
+    {path: path.join(L.IMAGES, "sim_compare.png")});
+  console.log("  wrote sim_compare.png");
 
   await browser.close();
   console.log("done.");
