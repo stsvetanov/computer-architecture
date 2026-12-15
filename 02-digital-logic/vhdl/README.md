@@ -28,7 +28,7 @@ behaviour, so a passing run is proof the chip is correct.
 sudo apt install ghdl gtkwave      # simulator + waveform viewer
 ```
 
-See the [root README](../../README.md#vhdl-ghdl--gtkwave) for full setup,
+See the [setup guide](../../docs/SETUP.md#vhdl-ghdl--gtkwave) for full setup,
 including running GTKWave under WSL.
 
 ## Run the tests

@@ -18,7 +18,7 @@ of our own processor.
 ## Prerequisites
 
 `gcc`, GNU `make`, `python3`, and a Linux shell (WSL is fine). See the
-[top-level README](../README.md#prerequisites).
+[setup guide](../docs/SETUP.md#prerequisites).
 
 ## 1. One line of C, many machine instructions
 

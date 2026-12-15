@@ -5,7 +5,7 @@
 #   make clean
 #
 # Requires GHDL (sudo apt install ghdl). Waveforms are viewed with GTKWave
-# (sudo apt install gtkwave). See ../../README.md for full setup, including
+# (sudo apt install gtkwave). See ../../docs/SETUP.md for full setup, including
 # how to run GTKWave under WSL.
 
 GHDL    ?= ghdl

@@ -25,7 +25,7 @@ chip from Chapter 2 being instantiated.
 sudo apt install ghdl gtkwave
 ```
 
-See the [root README](../../README.md#vhdl-ghdl--gtkwave) for full setup.
+See the [setup guide](../../docs/SETUP.md#vhdl-ghdl--gtkwave) for full setup.
 
 ## Run it
 
