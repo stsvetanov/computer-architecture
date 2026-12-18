@@ -10,7 +10,7 @@ these scripts — no mock-ups.
 - `capture.js` → one PNG per experiment (plus `hero.png` and an error-state
   shot) in `docs/images/`.
 - `gifs.js` → short animated GIFs (linked diagram/code/waveform views, waveform exploration, CPU stepping, cache
-  simulation) in `docs/gifs/`, encoded with `gifenc` (no ffmpeg/ImageMagick
+  simulation, the Chapter 9 labs) in `docs/gifs/`, encoded with `gifenc` (no ffmpeg/ImageMagick
   needed).
 
 ## Requirements
@@ -38,6 +38,9 @@ npm run gifs                         # -> docs/gifs/*.gif
 
 To regenerate only some assets, name them:
 `node capture.js hero ch2_waveform` or `node gifs.js linked cpu`.
+`node gifs.js ch9` records all Chapter 9 GIFs (or name one, e.g.
+`node gifs.js ch9-wormhole-deadlock`). The Chapter 9 screenshots are cropped
+to the animated part of the page (`clip` in `capture.js`).
 
 Point the scripts at a different server with the `CA_WEB_URL` environment
 variable, e.g. `CA_WEB_URL=http://localhost:8000 npm run shots`.

@@ -32,10 +32,24 @@
           cycle from a recorded simulation trace.</li>
           <li>Other experiments reuse the chapter programs (cache simulator,
           address translation, Amdahl's law, roofline, RISC-V decoder, …).</li>
+          <li><strong>Parallel architectures</strong> (Chapter 9): SIMD
+          benchmarks with SSE/AVX/AVX-512 and a register-lane view, GPU SIMT
+          execution, MESI coherence and false sharing, wormhole switching and
+          deadlock in a mesh, and HPC versus HTC — with step, play and pause
+          controls.</li>
         </ul>
         <p class="note">Results are labelled <span class="tag real">real</span>
         (an actual simulation or measurement) or
-        <span class="tag model">model</span> (an illustrative formula).</p>
+        <span class="tag model">model</span> (an illustrative formula). The
+        Chapter 9 laboratories say more precisely what they show:
+        <span class="tag ev-measured">measured</span> (actual hardware
+        measurements on this machine),
+        <span class="tag ev-simulation">simulation</span> (a functional
+        simulation),
+        <span class="tag ev-analytical">analytical model</span> (formulas with
+        stated assumptions) and
+        <span class="tag ev-illustration">illustration</span> (a simplified
+        architectural visualisation).</p>
       </section>
 
       <section id="simulator" hidden></section>
@@ -44,6 +58,7 @@
         <div class="exp-head">
           <h2 id="exp-title"></h2>
           <span id="exp-kind" class="tag"></span>
+          <span id="exp-evidence" class="evidence"></span>
         </div>
         <p id="exp-desc" class="desc"></p>
 
@@ -52,6 +67,7 @@
           <div id="theory-body"></div>
         </details>
 
+        <div id="presets" class="presets" hidden></div>
         <form id="params" class="params"></form>
         <div class="controls">
           <button id="run-btn" type="button">Run</button>
@@ -59,6 +75,11 @@
         </div>
 
         <div id="result" class="result"></div>
+
+        <details id="code-box" class="questions code-box" hidden>
+          <summary>Source code</summary>
+          <div id="code-body"></div>
+        </details>
 
         <details id="questions-box" class="questions">
           <summary>Questions for students</summary>
@@ -77,6 +98,7 @@
   <script src="js/cpu.js"></script>
   <script src="js/hdl.js"></script>
   <script src="js/viz.js"></script>
+  <script src="js/parallel.js"></script>
   <script src="js/sim.js"></script>
   <script src="js/app.js"></script>
 </body>

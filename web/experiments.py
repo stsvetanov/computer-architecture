@@ -175,6 +175,119 @@ def _matmul(params):
             "duration": round(r1["duration"] + r2["duration"], 3)}
 
 
+CH9_DIR = "09-parallel-architectures"
+
+
+def _build_ch9(target):
+    """Build one Chapter 9 program; returns (ok, log)."""
+    r = runner.run(["make", "-C", CH9_DIR, target], cwd=REPO_ROOT, timeout=90)
+    return r["ok"], (r["stdout"] + r["stderr"]).strip()
+
+
+def _run_json(argv, timeout, mem_mb=1024):
+    """Run a Chapter 9 program that prints one JSON object."""
+    import json
+    r = runner.run(argv, cwd=os.path.join(REPO_ROOT, CH9_DIR),
+                   timeout=timeout, mem_mb=mem_mb)
+    data = None
+    if r["ok"]:
+        try:
+            data = json.loads(r["stdout"])
+        except ValueError:
+            r["ok"] = False
+    return r, data
+
+
+def _simd(params):
+    """Scalar vs SIMD: real measurements where the CPU allows, plus the model."""
+    kernel, typ = params["kernel"], params["type"]
+    if kernel == "image":
+        typ = "u8"
+    elif kernel == "dot" and typ not in ("f32", "f64"):
+        raise ParamError("the dot product is defined for f32 and f64; choose "
+                         "one of those types")
+    elif kernel == "add" and typ == "u8":
+        raise ParamError("u8 is the pixel type of the image kernel; use i8 "
+                         "for an 8-bit addition")
+    n, iters = params["n"], params["iters"]
+    if n * iters > 2_000_000_000:
+        raise ParamError("n x iterations must be at most 2e9 (keeps a run "
+                         "under a few seconds)")
+    aligned = params["alignment"] == "aligned"
+    model = reuse.simd_model(kernel, typ, n, iters, aligned)
+    out = {"mode": params["mode"], "kernel": kernel, "type": typ,
+           "model": model, "measured": None, "detect": None, "warning": None}
+    log = ""
+    if params["mode"] == "measure":
+        ok, log = _build_ch9("simd_bench")
+        exe = os.path.join(REPO_ROOT, CH9_DIR, "simd_bench")
+        if ok:
+            _r, out["detect"] = _run_json([exe, "--detect", "--json"], 10)
+            isa = "all" if params["isa"] == "all" else "scalar," + params["isa"]
+            argv = [exe, "--kernel", kernel, "--type", typ, "--n", str(n),
+                    "--iters", str(iters), "--isa", isa, "--json"]
+            if not aligned:
+                argv.append("--unaligned")
+            r, out["measured"] = _run_json(argv, 120, mem_mb=2048)
+            log += "\n$ " + " ".join(argv[1:]) + "\n" + r["stdout"] + r["stderr"]
+            if out["measured"] is None:
+                out["warning"] = ("The benchmark did not complete (see the "
+                                  "log); showing the model only.")
+        else:
+            out["warning"] = ("simd_bench could not be built here (is a C "
+                              "compiler installed?); showing the simulation "
+                              "and the analytical model only.")
+    return {"ok": True, "data": out, "log": log.strip()}
+
+
+# A seed for which random traffic with mixed XY/YX routing deadlocks within
+# the first few dozen cycles (checked by web/tests/test_parallel.py).
+RANDOM_DEADLOCK_SEED = 8
+
+
+def _simt(p):
+    """Validate the combinations of SIMT parameters, then simulate."""
+    if p["kernel"] == "matmul" and max(p["rows"], p["cols"]) > 16:
+        raise ValueError("matrix multiplication: at most 16 x 16 (each thread "
+                         "loops over a whole row)")
+    if p["block_x"] * p["block_y"] > 1024:
+        raise ValueError("a thread block has at most 1024 threads")
+    if p["lanes"] > p["warp_size"]:
+        raise ValueError("lanes per SM cannot exceed the warp size in this "
+                         "model (one warp instruction at a time)")
+    return reuse.simt_simulate(p)
+
+
+FS_LAYOUTS = ["packed,padded,aligned", "packed,padded,aligned,local,shared",
+              "packed,padded", "packed,shared"]
+
+
+def _false_sharing(params):
+    """Real multithreaded measurement + the simulated coherence traffic."""
+    t, iters = params["threads"], params["iters"]
+    if t * iters > 1_000_000_000:
+        raise ParamError("threads x iterations must be at most 1e9")
+    sim = reuse.mesi_false_sharing_pair(min(4, max(2, t)), params["rounds"])
+    out = {"measured": None, "simulated": sim, "warning": None}
+    ok, log = _build_ch9("false_sharing")
+    if ok:
+        argv = [os.path.join(REPO_ROOT, CH9_DIR, "false_sharing"), "-t", str(t),
+                "-i", str(iters), "-l", params["layouts"],
+                "-a", params["affinity"], "--json"]
+        if params["perf"]:
+            argv.append("--perf")
+        r, out["measured"] = _run_json(argv, 120)
+        log += "\n$ false_sharing " + " ".join(argv[1:]) + "\n" + \
+            r["stdout"] + r["stderr"]
+        if out["measured"] is None:
+            out["warning"] = "The benchmark did not complete (see the log)."
+    else:
+        out["warning"] = ("false_sharing could not be built here (is a C "
+                          "compiler with pthreads installed?); showing the "
+                          "simulated coherence traffic only.")
+    return {"ok": True, "data": out, "log": log.strip()}
+
+
 # ===========================================================================
 # The registry
 # ===========================================================================
@@ -324,10 +437,12 @@ EXPERIMENTS = [
             "Switch to two-level: how is the 20-bit page number split?",
         ],
     },
-    # ---- Chapter 9 ----
+    # ---- Chapter 9 (ordered by textbook section) ----
     {
         "id": "ch9_amdahl", "chapter": 9, "kind": "json",
         "title": "Amdahl's law (model)",
+        "evidence": ["analytical"],
+        "code": [CH9_DIR + "/amdahl.py"],
         "handler": lambda p: reuse.amdahl_curve(p["p"], p["nmax"]),
         "description": "Plot the speedup predicted by Amdahl's law for a "
                        "parallel fraction p (amdahl.py), and show the ceiling "
@@ -345,8 +460,297 @@ EXPERIMENTS = [
         ],
     },
     {
+        "id": "ch9_mesi", "chapter": 9, "kind": "json",
+        "title": "MESI cache coherence (simulation)",
+        "evidence": ["simulation"],
+        "code": [CH9_DIR + "/mesi.py"],
+        "player": True,
+        "handler": lambda p: reuse.mesi_run(p["scenario"], p["ops"],
+                                            p["ncores"], p["lines"],
+                                            p["rounds"]),
+        "description": "Step through the MESI snooping protocol: private caches, "
+                       "a shared bus and memory. Issue reads and writes yourself "
+                       "or run a scenario, and watch the line states, the bus "
+                       "transactions, invalidations and ownership transfers "
+                       "(mesi.py).",
+        "params": [
+            {"name": "scenario", "type": "enum",
+             "choices": ["read-then-write", "multiple-readers",
+                         "competing-writers", "true-sharing", "false-sharing",
+                         "false-sharing-padded", "custom"],
+             "default": "read-then-write", "label": "Scenario"},
+            {"name": "ncores", "type": "int", "default": 2, "min": 2, "max": 4,
+             "label": "Cores"},
+            {"name": "lines", "type": "int", "default": 4, "min": 1, "max": 8,
+             "label": "Lines per cache"},
+            {"name": "rounds", "type": "int", "default": 3, "min": 1, "max": 10,
+             "label": "Rounds (sharing scenarios)"},
+            {"name": "ops", "type": "str",
+             "default": "P0 R 0x00; P1 R 0x00; P1 W 0x00 1; P0 R 0x00",
+             "label": "Operations (custom)", "wide": True},
+        ],
+        "presets": [
+            {"label": "Textbook exercise 7", "params": {"scenario": "read-then-write", "ncores": 2}},
+            {"label": "Multiple readers", "params": {"scenario": "multiple-readers", "ncores": 4}},
+            {"label": "Competing writers", "params": {"scenario": "competing-writers", "ncores": 2}},
+            {"label": "True sharing", "params": {"scenario": "true-sharing", "ncores": 2}},
+            {"label": "False sharing", "params": {"scenario": "false-sharing", "ncores": 2}},
+            {"label": "Padded (no false sharing)", "params": {"scenario": "false-sharing-padded", "ncores": 2}},
+        ],
+        "questions": [
+            "Run 'read-then-write' and compare every step with the answer to "
+            "textbook exercise 7. Why does the first read end in E, not S?",
+            "In 'multiple-readers' with 4 cores, how many bus transactions do "
+            "four reads cost? Which cache supplies the data?",
+            "Why can a core write a line in E without any bus transaction, "
+            "but not a line in S?",
+            "Compare 'true-sharing' and 'false-sharing': the bus traffic is the "
+            "same. What is different about the final memory contents?",
+            "Shrink the caches to 1 line and read two different lines from one "
+            "core. When is a write-back needed?",
+        ],
+    },
+    {
+        "id": "ch9_false_sharing", "chapter": 9, "kind": "proc",
+        "title": "False sharing (real benchmark)",
+        "evidence": ["measured", "simulation"],
+        "code": [CH9_DIR + "/false_sharing.c"],
+        "player": True,
+        "handler": _false_sharing,
+        "description": "Compile and run false_sharing.c: every thread "
+                       "increments its own counter, with the counters packed "
+                       "into one cache line, padded or aligned to separate "
+                       "lines, counted locally, or truly shared. The times are "
+                       "REAL measurements on this machine; the animation below "
+                       "them is a SIMULATION of the coherence traffic "
+                       "(mesi.py).",
+        "params": [
+            {"name": "threads", "type": "int", "default": 4, "min": 1,
+             "max": 64, "label": "Threads"},
+            {"name": "iters", "type": "int", "default": 20000000, "min": 1000,
+             "max": 200000000, "label": "Increments per thread"},
+            {"name": "layouts", "type": "enum", "choices": FS_LAYOUTS,
+             "default": FS_LAYOUTS[1], "label": "Data layouts"},
+            {"name": "affinity", "type": "enum",
+             "choices": ["none", "compact", "spread"], "default": "none",
+             "label": "Thread affinity (Linux)"},
+            {"name": "perf", "type": "bool", "default": False,
+             "label": "Hardware counters (perf)"},
+            {"name": "rounds", "type": "int", "default": 3, "min": 1, "max": 8,
+             "label": "Simulated increments per core"},
+        ],
+        "questions": [
+            "The threads never touch each other's counters. Why is 'packed' "
+            "still slower? Explain it with 64-byte lines and the MESI states "
+            "in the animation.",
+            "How much padding is needed, and why is 'aligned' (alignas(64)) "
+            "as fast as 'padded'?",
+            "Run with 1 thread, then 2, 4 and 8. How does the packed time "
+            "change, and how does the padded time change?",
+            "'shared' uses one atomic counter (true sharing). Why is it even "
+            "slower than 'packed', and why is its result still correct?",
+            "Why is false sharing a performance problem and not a correctness "
+            "problem (textbook exercise 8)?",
+            "Try the affinity options. Does placing the threads on "
+            "neighbouring or distant CPUs change the packed time?",
+        ],
+    },
+    {
+        "id": "ch9_simd", "chapter": 9, "kind": "proc",
+        "title": "SIMD: scalar vs SSE/AVX/AVX-512 (real benchmark)",
+        "evidence": ["measured", "analytical", "simulation"],
+        "code": [CH9_DIR + "/simd_bench.c", CH9_DIR + "/simd_model.py"],
+        "player": True,
+        "handler": _simd,
+        "description": "Compile and run simd_bench.c, which implements each "
+                       "kernel with scalar code and with SSE, AVX, AVX2 and "
+                       "AVX-512 intrinsics, detects the CPU's instruction sets "
+                       "and measures time, throughput, GFLOP/s and bandwidth. "
+                       "Instruction sets the CPU lacks are SIMULATED with an "
+                       "analytical model; the register view shows every lane.",
+        "params": [
+            {"name": "mode", "type": "enum", "choices": ["measure", "simulate"],
+             "default": "measure", "label": "Mode"},
+            {"name": "kernel", "type": "enum", "choices": ["add", "dot", "image"],
+             "default": "add", "label": "Kernel"},
+            {"name": "type", "type": "enum",
+             "choices": ["f32", "f64", "i8", "i16", "i32", "i64", "u8"],
+             "default": "f32", "label": "Element type"},
+            {"name": "isa", "type": "enum",
+             "choices": ["all", "sse", "avx", "avx2", "avx512"],
+             "default": "all", "label": "Instruction set (width)"},
+            {"name": "n", "type": "int", "default": 16384, "min": 1,
+             "max": 1 << 24, "label": "Elements"},
+            {"name": "iters", "type": "int", "default": 5000, "min": 1,
+             "max": 1000000, "label": "Iterations"},
+            {"name": "alignment", "type": "enum",
+             "choices": ["aligned", "unaligned"], "default": "aligned",
+             "label": "Memory alignment"},
+        ],
+        "presets": [
+            {"label": "In L1 cache (f32)", "params": {"kernel": "add", "type": "f32", "n": 4096, "iters": 20000}},
+            {"label": "From DRAM (f32)", "params": {"kernel": "add", "type": "f32", "n": 16777216, "iters": 10}},
+            {"label": "8-bit lanes", "params": {"kernel": "add", "type": "i8", "n": 16384, "iters": 20000}},
+            {"label": "Image (u8, saturating)", "params": {"kernel": "image", "type": "u8", "n": 65536, "iters": 5000}},
+            {"label": "Dot product (f64)", "params": {"kernel": "dot", "type": "f64", "n": 16384, "iters": 5000}},
+            {"label": "Simulate AVX-512 & 1024-bit", "params": {"mode": "simulate", "kernel": "add", "type": "f32", "n": 4096, "iters": 20000}},
+        ],
+        "questions": [
+            "With 'In L1 cache', how close to the number of lanes does each "
+            "instruction set get? With 'From DRAM'? Explain the difference "
+            "with the bandwidth column.",
+            "AVX and AVX2 are both 256 bits wide. Why is there no AVX row for "
+            "integer types?",
+            "Compare i8 with i64 at the same number of elements. Why does the "
+            "8-bit version gain more from SIMD?",
+            "Switch to unaligned memory. Which instruction sets suffer most, "
+            "and why (think of 64-byte cache lines)?",
+            "The scalar dot product is limited by the latency of the "
+            "floating-point addition. How could several accumulators (Chapter "
+            "3, ILP) speed up both the scalar and the SIMD version?",
+            "Why must the scalar reference be compiled with "
+            "-fno-tree-vectorize? Run `make check-scalar`.",
+            "One AVX-512 FMA unit per cycle: how many double-precision FLOPs "
+            "per cycle is that? Compare with Section 9.7.1.",
+        ],
+    },
+    {
+        "id": "ch9_simt", "chapter": 9, "kind": "json",
+        "title": "GPU SIMT execution (simulation)",
+        "evidence": ["simulation", "illustration"],
+        "code": [CH9_DIR + "/simt.py", CH9_DIR + "/cuda/simt_demo.cu"],
+        "player": True,
+        "handler": lambda p: _simt(p),
+        "description": "A hardware-independent model of how a GPU runs a "
+                       "kernel: the grid of thread blocks is scheduled onto "
+                       "streaming multiprocessors, blocks are split into "
+                       "warps, and each warp instruction is executed by the "
+                       "SM's lanes for all its threads at once. Watch which "
+                       "thread computes which matrix element or pixel, and "
+                       "how bounds checks and divergent branches idle lanes "
+                       "(simt.py).",
+        "params": [
+            {"name": "kernel", "type": "enum",
+             "choices": ["matadd", "matmul", "image", "branch"],
+             "default": "matadd", "label": "Kernel"},
+            {"name": "rows", "type": "int", "default": 12, "min": 1, "max": 64,
+             "label": "Data rows"},
+            {"name": "cols", "type": "int", "default": 20, "min": 1, "max": 64,
+             "label": "Data columns"},
+            {"name": "block_x", "type": "int", "default": 8, "min": 1,
+             "max": 64, "label": "Block dim x"},
+            {"name": "block_y", "type": "int", "default": 4, "min": 1,
+             "max": 32, "label": "Block dim y"},
+            {"name": "grid_x", "type": "int", "default": 0, "min": 0, "max": 64,
+             "label": "Grid dim x (0 = auto)"},
+            {"name": "grid_y", "type": "int", "default": 0, "min": 0, "max": 64,
+             "label": "Grid dim y (0 = auto)"},
+            {"name": "warp_size", "type": "int", "default": 8, "min": 2,
+             "max": 64, "label": "Warp size"},
+            {"name": "lanes", "type": "int", "default": 8, "min": 1, "max": 64,
+             "label": "Lanes per SM"},
+            {"name": "sms", "type": "int", "default": 2, "min": 1, "max": 16,
+             "label": "SMs"},
+            {"name": "max_blocks", "type": "int", "default": 2, "min": 1,
+             "max": 8, "label": "Resident blocks per SM"},
+            {"name": "mem_latency", "type": "int", "default": 4, "min": 0,
+             "max": 50, "label": "Memory latency (cycles)"},
+            {"name": "split", "type": "int", "default": 2, "min": 0, "max": 64,
+             "label": "Then-lanes per warp (branch)"},
+        ],
+        "presets": [
+            {"label": "Matrix addition", "params": {"kernel": "matadd", "rows": 12, "cols": 20, "block_x": 8, "block_y": 4, "grid_x": 0, "grid_y": 0, "warp_size": 8, "lanes": 8, "sms": 2}},
+            {"label": "Matrix multiplication", "params": {"kernel": "matmul", "rows": 8, "cols": 8, "block_x": 4, "block_y": 4, "grid_x": 0, "grid_y": 0, "warp_size": 8, "lanes": 4, "sms": 2}},
+            {"label": "Image (data-dependent branch)", "params": {"kernel": "image", "rows": 16, "cols": 24, "block_x": 8, "block_y": 4, "grid_x": 0, "grid_y": 0, "warp_size": 8, "lanes": 8, "sms": 3}},
+            {"label": "Divergence (textbook ex. 11)", "params": {"kernel": "branch", "cols": 64, "block_x": 32, "warp_size": 32, "lanes": 32, "sms": 1, "split": 8}},
+            {"label": "Latency hiding: 1 SM", "params": {"kernel": "matadd", "rows": 16, "cols": 16, "block_x": 8, "block_y": 4, "grid_x": 0, "grid_y": 0, "warp_size": 8, "lanes": 8, "sms": 1, "max_blocks": 4, "mem_latency": 12}},
+        ],
+        "questions": [
+            "With 'Matrix addition', which block, warp and lane computes "
+            "element (row 5, col 17)? Hover over it to check.",
+            "Why does a 12 x 20 matrix with 8 x 4 blocks need idle threads? "
+            "How many lane-slots are lost at the edges?",
+            "Textbook exercise 11: 8 of 32 threads take the then-branch. Run "
+            "the divergence preset and confirm the 50% efficiency of the branch.",
+            "In the image kernel, which warps diverge and which do not? Relate "
+            "it to the bright disc in the picture.",
+            "Increase the memory latency on one SM with 1 and then 4 resident "
+            "blocks. Why does having more warps hide the latency?",
+            "Set the warp size to 32 and the lanes to 8. How many cycles does "
+            "one warp instruction take, and why?",
+            "Explain the difference between CPU SIMD (one thread, a wide "
+            "register) and GPU SIMT (many threads, one instruction).",
+        ],
+    },
+    {
+        "id": "ch9_hpc_htc", "chapter": 9, "kind": "json",
+        "title": "HPC vs HTC on one cluster (model)",
+        "evidence": ["analytical"],
+        "code": [CH9_DIR + "/hpc_htc.py"],
+        "player": True,
+        "handler": lambda p: reuse.hpc_htc_compare(p),
+        "description": "The same pool of nodes runs two workload models: HPC "
+                       "(all nodes cooperate on one distributed matrix "
+                       "computation, with communication and barriers) and HTC "
+                       "(independent image-processing jobs from a queue). "
+                       "Compare makespan, throughput, utilisation, "
+                       "communication overhead and scalability (hpc_htc.py).",
+        "params": [
+            {"name": "nodes", "type": "int", "default": 8, "min": 1, "max": 32,
+             "label": "Nodes"},
+            {"name": "work", "type": "float", "default": 960.0, "min": 10.0,
+             "max": 100000.0, "label": "Total work (time units)"},
+            {"name": "steps", "type": "int", "default": 8, "min": 1, "max": 50,
+             "label": "HPC iterations"},
+            {"name": "comm", "type": "float", "default": 2.0, "min": 0.0,
+             "max": 200.0, "label": "HPC comm. cost per step"},
+            {"name": "comm_pattern", "type": "enum",
+             "choices": ["halo+allreduce", "halo", "allreduce"],
+             "default": "halo+allreduce", "label": "HPC communication"},
+            {"name": "serial_pct", "type": "float", "default": 5.0, "min": 0.0,
+             "max": 90.0, "label": "HPC serial part (%)"},
+            {"name": "imbalance_pct", "type": "float", "default": 10.0,
+             "min": 0.0, "max": 90.0, "label": "HPC load imbalance (%)"},
+            {"name": "njobs", "type": "int", "default": 48, "min": 1,
+             "max": 400, "label": "HTC jobs"},
+            {"name": "var_pct", "type": "float", "default": 50.0, "min": 0.0,
+             "max": 100.0, "label": "HTC duration variation (%)"},
+            {"name": "policy", "type": "enum", "choices": ["fifo", "sjf", "ljf"],
+             "default": "fifo", "label": "HTC scheduling"},
+            {"name": "dispatch", "type": "float", "default": 0.5, "min": 0.0,
+             "max": 50.0, "label": "HTC dispatch overhead"},
+            {"name": "arrival", "type": "float", "default": 0.0, "min": 0.0,
+             "max": 100.0, "label": "HTC arrival interval (0 = batch)"},
+            {"name": "seed", "type": "int", "default": 1, "min": 0,
+             "max": 100000, "label": "Random seed"},
+        ],
+        "presets": [
+            {"label": "Default comparison", "params": {"nodes": 8, "comm": 2, "steps": 8, "njobs": 48, "var_pct": 50, "policy": "fifo"}},
+            {"label": "Communication-heavy HPC", "params": {"nodes": 16, "comm": 8, "steps": 20}},
+            {"label": "Few long HTC jobs", "params": {"nodes": 8, "njobs": 10, "var_pct": 90, "policy": "fifo"}},
+            {"label": "Longest job first", "params": {"nodes": 8, "njobs": 10, "var_pct": 90, "policy": "ljf"}},
+            {"label": "Jobs arriving over time", "params": {"nodes": 8, "njobs": 48, "arrival": 4}},
+        ],
+        "questions": [
+            "With 8 nodes, which paradigm finishes the 960 time units of work "
+            "first, and why? What does each one optimise?",
+            "Raise the HPC communication cost. How do speedup and efficiency "
+            "change, and where does the time go in the timeline?",
+            "What is the barrier waiting (grey) caused by? Set the load "
+            "imbalance to 0 and compare.",
+            "With 'Few long HTC jobs', why does utilisation drop at the end? "
+            "Does 'longest job first' help?",
+            "Use the scalability chart: up to how many nodes is HPC still "
+            "more than 50% efficient? When does HTC stop scaling?",
+            "Give a workload that is both HPC and HTC (for example many "
+            "independent MPI simulations).",
+        ],
+    },
+    {
         "id": "ch9_topology", "chapter": 9, "kind": "json",
         "title": "Interconnect topologies (model)",
+        "evidence": ["analytical"],
+        "code": [CH9_DIR + "/topology.py"],
         "handler": lambda p: reuse.topology_metrics(p["n"]),
         "description": "Compare degree, diameter, bisection width and link "
                        "count of common network topologies (topology.py).",
@@ -358,6 +762,81 @@ EXPERIMENTS = [
             "Rank the topologies by diameter at n=64. Which keeps both degree "
             "and diameter small?",
             "Why does the hypercube need n to be a power of two?",
+        ],
+    },
+    {
+        "id": "ch9_wormhole", "chapter": 9, "kind": "json",
+        "title": "Wormhole switching in a 2-D mesh (simulation)",
+        "evidence": ["simulation"],
+        "code": [CH9_DIR + "/wormhole.py"],
+        "player": True,
+        "handler": lambda p: reuse.wormhole_simulate(p),
+        "description": "A cycle-by-cycle simulation of wormhole switching: "
+                       "packets split into head, body and tail flits cross a "
+                       "mesh of routers with small virtual-channel buffers. "
+                       "Watch channels being reserved and released, buffers "
+                       "filling up, backpressure, head-of-line blocking and - "
+                       "with a routing policy that allows cyclic channel "
+                       "dependencies - deadlock (wormhole.py).",
+        "params": [
+            {"name": "w", "type": "int", "default": 4, "min": 2, "max": 8,
+             "label": "Mesh width"},
+            {"name": "h", "type": "int", "default": 4, "min": 2, "max": 8,
+             "label": "Mesh height"},
+            {"name": "pattern", "type": "enum",
+             "choices": ["single", "uniform", "hotspot", "hol", "cycle"],
+             "default": "cycle", "label": "Traffic"},
+            {"name": "src", "type": "int", "default": 0, "min": 0, "max": 63,
+             "label": "Source node"},
+            {"name": "dst", "type": "int", "default": 15, "min": 0, "max": 63,
+             "label": "Destination node"},
+            {"name": "npackets", "type": "int", "default": 4, "min": 1,
+             "max": 64, "label": "Packets"},
+            {"name": "length", "type": "int", "default": 4, "min": 2,
+             "max": 16, "label": "Packet length (flits)"},
+            {"name": "buf", "type": "int", "default": 2, "min": 1, "max": 8,
+             "label": "Buffer (flits per VC)"},
+            {"name": "vcs", "type": "int", "default": 1, "min": 1, "max": 4,
+             "label": "Virtual channels"},
+            {"name": "routing", "type": "enum",
+             "choices": ["xy", "yx", "xy-yx", "adaptive"], "default": "xy-yx",
+             "label": "Routing"},
+            {"name": "vc_policy", "type": "enum", "choices": ["any", "class"],
+             "default": "any", "label": "VC allocation"},
+            {"name": "rate", "type": "float", "default": 0.2, "min": 0.01,
+             "max": 1.0, "label": "Injection rate (pkt/node/cycle)"},
+            {"name": "max_cycles", "type": "int", "default": 400, "min": 20,
+             "max": 3000, "label": "Max cycles"},
+            {"name": "seed", "type": "int", "default": 1, "min": 0,
+             "max": 100000, "label": "Random seed"},
+        ],
+        "presets": [
+            {"label": "Normal delivery", "params": {"w": 4, "h": 4, "pattern": "single", "src": 0, "dst": 15, "npackets": 1, "length": 6, "buf": 2, "vcs": 1, "routing": "xy", "vc_policy": "any"}},
+            {"label": "Multiple flows", "params": {"w": 4, "h": 4, "pattern": "uniform", "npackets": 10, "length": 4, "buf": 2, "vcs": 1, "routing": "xy", "vc_policy": "any", "rate": 0.15, "seed": 3}},
+            {"label": "Congestion (hotspot)", "params": {"w": 4, "h": 4, "pattern": "hotspot", "dst": 5, "npackets": 12, "length": 4, "buf": 2, "vcs": 1, "routing": "xy", "vc_policy": "any", "rate": 0.5}},
+            {"label": "Head-of-line blocking (1 VC)", "params": {"w": 4, "h": 3, "pattern": "hol", "length": 4, "buf": 2, "vcs": 1, "routing": "xy", "vc_policy": "any"}},
+            {"label": "HOL relieved (2 VCs)", "params": {"w": 4, "h": 3, "pattern": "hol", "length": 4, "buf": 2, "vcs": 2, "routing": "xy", "vc_policy": "any"}},
+            {"label": "Deadlock (mixed XY/YX)", "params": {"w": 4, "h": 4, "pattern": "cycle", "npackets": 4, "length": 4, "buf": 2, "vcs": 1, "routing": "xy-yx", "vc_policy": "any"}},
+            {"label": "Avoided: XY routing", "params": {"w": 4, "h": 4, "pattern": "cycle", "npackets": 4, "length": 4, "buf": 2, "vcs": 1, "routing": "xy", "vc_policy": "any"}},
+            {"label": "Avoided: VC classes", "params": {"w": 4, "h": 4, "pattern": "cycle", "npackets": 8, "length": 4, "buf": 2, "vcs": 2, "routing": "xy-yx", "vc_policy": "class"}},
+            {"label": "Random traffic, cyclic routing", "params": {"w": 4, "h": 4, "pattern": "uniform", "npackets": 64, "length": 8, "buf": 2, "vcs": 1, "routing": "xy-yx", "vc_policy": "any", "rate": 0.5, "seed": RANDOM_DEADLOCK_SEED, "max_cycles": 600}},
+        ],
+        "questions": [
+            "Normal delivery: a 6-flit packet crosses 6 hops. Count the cycles "
+            "and compare with D + L - 1 (textbook exercise 13). Where do the "
+            "two extra cycles come from in this model?",
+            "In the hotspot scenario, which links are most used, and why do "
+            "packets far from the hotspot also wait (backpressure)?",
+            "Head-of-line blocking: why is packet B (to (1,1)) delayed although "
+            "the link it needs is free? Why do two VCs help?",
+            "Deadlock: draw the channel dependency cycle shown under the "
+            "wait-for graph on the mesh. Which turns does it use?",
+            "Why can XY routing never deadlock? Which turns does it forbid?",
+            "With 2 VCs, why does 'class' allocation (XY packets on one VC, "
+            "YX packets on the other) prevent deadlock while 'any' does not "
+            "guarantee it?",
+            "In the hotspot run many packets are blocked for many cycles. Why "
+            "is this congestion and not deadlock?",
         ],
     },
     # ---- Chapter 11 ----
@@ -670,7 +1149,342 @@ THEORY = {
         "observe": "Even 95%-parallel code caps at 20x; the curve flattens as N "
                    "increases.",
         "interpret": "An analytical model (ignores communication/overhead).",
-        "references": ["Textbook Chapter 9."]},
+        "references": ["Textbook Section 9.1.4 (Amdahl's law and Gustafson's "
+                       "law)."]},
+    "ch9_mesi": {
+        "objectives": [
+            "Name the four MESI states and when a line is in each of them.",
+            "Predict the bus transaction caused by a read or write and the "
+            "state changes it causes in every cache.",
+            "Explain invalidations and ownership transfers of dirty lines.",
+            "Distinguish true sharing from false sharing."],
+        "background": "Every core has private caches, so one memory line can "
+                      "be cached several times. A cache coherence protocol "
+                      "makes the cores agree on a single order of writes to "
+                      "each location. In a snooping protocol every cache "
+                      "watches the shared bus. MESI keeps a state per line: "
+                      "Modified (only copy, dirty), Exclusive (only copy, "
+                      "clean), Shared (clean, possibly in other caches) and "
+                      "Invalid. A core may write only in M or E; to write a "
+                      "Shared line it first broadcasts an invalidate. When "
+                      "another core reads a Modified line, the owner supplies "
+                      "the data and writes it back, and both copies become "
+                      "Shared. The E state lets a core write data that it read "
+                      "and nobody else has without any bus traffic.",
+        "extra": [
+            ["Bus transactions in this model",
+             "BusRd (read miss), BusRdX (write miss: read with intent to "
+             "modify), BusUpgr (write to a Shared line: invalidate the other "
+             "copies), Flush (a cache supplies a dirty line and writes it "
+             "back), MemRead (memory supplies a line) and WriteBack (eviction "
+             "of a Modified line). Invalidate arrows show the copies a "
+             "BusRdX/BusUpgr destroys."],
+            ["Coherence versus consistency",
+             "Coherence is about ONE location: all cores see its writes in "
+             "the same order, and nobody keeps reading a stale copy. The "
+             "memory consistency model is about the ORDER in which writes to "
+             "DIFFERENT locations become visible (x86 total store order, the "
+             "weaker Arm and RISC-V models; Section 9.5.4). This simulation "
+             "executes one operation at a time, so it shows coherence only."],
+            ["True and false sharing",
+             "True sharing: cores really use the same variable, so the line "
+             "must move. False sharing: cores use different variables that "
+             "happen to share a line; the protocol works per line, so the "
+             "line moves anyway (Section 9.5.3)."],
+            ["Simplified assumptions",
+             "One atomic snooping bus, no timing, fully associative LRU "
+             "caches, 64-byte lines of eight 8-byte words. Real CPUs use "
+             "MESIF (Intel) or MOESI (AMD) and directories for many cores."]],
+        "observe": "The first reader of a line gets E; a second reader turns "
+                   "both copies into S. A write to S invalidates every other "
+                   "copy (BusUpgr). Reading a line another cache holds in M "
+                   "forces a Flush: an ownership transfer.",
+        "interpret": "A FUNCTIONAL SIMULATION: the counts of transactions, "
+                     "invalidations and transfers are exact for these "
+                     "operations in this model; they are not hardware "
+                     "measurements.",
+        "references": ["Textbook Section 9.5.2 (cache coherence, Figure 9.4), "
+                       "9.5.3 (false sharing), 9.5.4 (memory consistency); "
+                       "review question 7.",
+                       "Hennessy & Patterson, Chapter 5."]},
+    "ch9_false_sharing": {
+        "objectives": [
+            "Measure the cost of false sharing on a real multicore CPU.",
+            "Fix it by padding or aligning per-thread data to cache lines, or "
+            "by accumulating locally.",
+            "Relate the measured slowdown to the coherence traffic of the "
+            "MESI protocol.",
+            "Distinguish measured hardware counters from simulated events."],
+        "background": "Coherence works on whole cache lines, not on variables. "
+                      "If two threads repeatedly write two different variables "
+                      "that lie in the same 64-byte line, the line bounces "
+                      "between the two cores' caches with every write, as if "
+                      "the variables were shared. The fix is to keep per-"
+                      "thread data in separate lines - struct { long value; "
+                      "char pad[56]; } or alignas(64) - or, better, to "
+                      "accumulate in a local variable and write the shared "
+                      "result once.",
+        "extra": [
+            ["Layouts in false_sharing.c",
+             "packed: counters adjacent in an array (8 per line). padded: "
+             "each counter followed by 56 bytes of padding. aligned: each "
+             "counter declared _Alignas(64), so the compiler starts every "
+             "counter on a new line. local: each thread counts in its own "
+             "stack variable and writes once. shared: all threads atomically "
+             "increment one counter (true sharing)."],
+            ["Measured versus simulated",
+             "The times and, if enabled and permitted by the kernel, the "
+             "hardware counters (perf_event_open) are MEASURED. The animation "
+             "and its invalidation counts come from the MESI SIMULATION "
+             "(mesi.py) of the same access pattern with up to 4 cores; real "
+             "CPUs do not report invalidations directly (perf c2c estimates "
+             "contended lines from sampled loads)."],
+            ["True sharing, false sharing, coherence, consistency",
+             "Coherence keeps every copy of one location up to date. True "
+             "sharing is necessary communication: threads use the same data. "
+             "False sharing is unnecessary communication caused by placing "
+             "independent data in one line. Neither changes results: "
+             "coherence guarantees correctness. Memory consistency (Section "
+             "9.5.4) is a different question: in what order writes to "
+             "different locations become visible."]],
+        "observe": "packed is many times slower than padded/aligned although "
+                   "every thread does the same work. In the animation every "
+                   "packed write invalidates the other cores' copies; padded "
+                   "lines stay in M in their owner's cache.",
+        "interpret": "REAL measurements: they depend on the CPU, the number "
+                     "of cores, SMT and the operating system. In a container "
+                     "or WSL, hardware counters are usually unavailable; the "
+                     "program reports that instead of inventing numbers.",
+        "references": ["Textbook Sections 9.5.2-9.5.3 and 9.10 ('See false "
+                       "sharing'); review question 8.",
+                       "Linux: perf c2c record ./false_sharing; perf c2c "
+                       "report."]},
+    "ch9_simd": {
+        "objectives": [
+            "Relate register width and element size to the number of SIMD "
+            "lanes.",
+            "Measure scalar versus SSE, AVX, AVX2 and AVX-512 code and compare "
+            "the speedup with the theoretical one.",
+            "Explain why wider SIMD registers do not give proportionally "
+            "higher performance.",
+            "Read SIMD intrinsics and recognise the instructions they produce."],
+        "background": "A SIMD instruction applies one operation to every lane "
+                      "of a wide register. The x86 history runs from MMX "
+                      "(64-bit) through SSE (128-bit) and AVX (256-bit) to "
+                      "AVX-512 (512-bit); a single AVX-512 instruction adds "
+                      "16 floats or 8 doubles. A W-bit register with B-bit "
+                      "elements has W/B lanes, so the ideal speedup over "
+                      "scalar code is W/B. Intrinsics such as _mm256_add_ps "
+                      "are C functions that map to single instructions.",
+        "extra": [
+            ["Why wider is not proportionally faster",
+             "1) Memory bandwidth: an addition needs 12 bytes per float; once "
+             "the arrays exceed the L1/L2 cache the memory system, not the "
+             "SIMD unit, sets the pace (roofline, Chapter 11). 2) Loads and "
+             "stores: every vector needs two loads and a store; the number of "
+             "load/store ports limits throughput. 3) Latency chains: a dot "
+             "product with one accumulator waits for each addition. 4) "
+             "Clock frequency: some CPUs lower the clock when 512-bit units "
+             "are busy. 5) Alignment: unaligned vectors that cross a cache "
+             "line need two accesses. 6) The scalar remainder, the horizontal "
+             "reduction and loop overhead do not vectorise. 7) Some CPUs "
+             "execute 512-bit instructions as two 256-bit halves."],
+            ["How the comparison is kept fair",
+             "The scalar reference is compiled with -fno-tree-vectorize and "
+             "carries a no-vectorise attribute; `make check-scalar` "
+             "disassembles it and fails if it finds packed instructions. All "
+             "versions use the same data and their results are compared "
+             "exactly. Every SIMD function is compiled for its own "
+             "instruction set (__attribute__((target))) and is called only "
+             "if the CPU reports that instruction set at run time."],
+            ["Simulation mode and the analytical model",
+             "Instruction sets the host lacks (often AVX-512, always the "
+             "hypothetical 1024-bit width) are shown with an ANALYTICAL MODEL "
+             "of a generic x86 core: time = max(compute, memory), with the "
+             "assumptions listed under the table. The register view is a "
+             "FUNCTIONAL SIMULATION that computes every lane exactly."]],
+        "observe": "With data in L1 the speedup approaches the lane count for "
+                   "narrow registers; from DRAM every version runs at the same "
+                   "memory-bound speed. 8-bit lanes give the largest speedups; "
+                   "AVX has no integer version.",
+        "interpret": "Rows marked 'measured' are REAL timings on this machine "
+                     "(best of three). Rows marked 'model' are analytical "
+                     "estimates for an assumed CPU and are not comparable "
+                     "number-for-number with the measurements - compare their "
+                     "trends.",
+        "references": ["Textbook Section 9.7 (SIMD and vectorisation), 9.2 "
+                       "(data parallelism), 9.10 ('Check vectorisation').",
+                       "Intel Intrinsics Guide; Hennessy & Patterson, Chapter "
+                       "4.", "Chapter 11 (roofline model)."]},
+    "ch9_simt": {
+        "objectives": [
+            "Describe the hierarchy GPU > SM > thread block > warp > thread "
+            "and how the hierarchy maps onto data elements.",
+            "Explain how blocks are scheduled onto SMs in waves and how warps "
+            "are interleaved to hide memory latency.",
+            "Explain divergence and inactive lanes and compute the SIMD "
+            "efficiency.",
+            "Contrast CPU SIMD with GPU SIMT."],
+        "background": "A GPU consists of many streaming multiprocessors (SMs). "
+                      "A kernel is executed by a grid of thread blocks; each "
+                      "thread computes its global index from blockIdx, "
+                      "blockDim and threadIdx and processes 'its' element. An "
+                      "SM schedules threads in groups of 32 called warps; all "
+                      "threads of a warp execute the same instruction, and if "
+                      "they branch differently the paths are executed one "
+                      "after another (divergence). While one warp waits for "
+                      "memory the SM switches to another at no cost: fine-"
+                      "grained multithreading on a massive scale.",
+        "extra": [
+            ["CPU SIMD versus GPU SIMT",
+             "CPU SIMD: ONE thread executes an instruction on a wide register; "
+             "the programmer or compiler packs data into lanes explicitly, "
+             "and a branch cannot differ between lanes (masks must be "
+             "programmed). GPU SIMT (single instruction, multiple threads): "
+             "MANY scalar-looking threads, each with its own registers and "
+             "program counter in the model; the hardware groups them into "
+             "warps and runs a warp in lockstep, masking lanes automatically "
+             "when threads diverge. Both share one instruction among many "
+             "data elements; SIMT hides the vector width from the "
+             "programmer."],
+            ["Simplified architectural assumptions",
+             "One warp scheduler and `lanes` execution units per SM; a warp "
+             "instruction takes ceil(warp size / lanes) cycles; a memory "
+             "instruction makes its warp wait 'memory latency' cycles; at "
+             "most 'resident blocks' blocks per SM; both branch paths run "
+             "then-first and re-converge immediately. No caches, shared "
+             "memory, coalescing or register-file limits. Real GPUs have "
+             "several schedulers per SM, 32-thread warps and hundreds of "
+             "cycles of memory latency."],
+            ["Optional: a real GPU",
+             "cuda/simt_demo.cu runs a matrix addition and measures the cost "
+             "of divergence on an NVIDIA GPU (make cuda; for example in "
+             "Google Colab). The web laboratory needs no GPU."]],
+        "observe": "Blocks receive an SM in order and run in waves. A warp's "
+                   "lanes light up together for one instruction. Threads "
+                   "beyond the matrix edge and threads on the other side of a "
+                   "divergent branch are idle (hatched). More resident warps "
+                   "fill the gaps left by memory latency.",
+        "interpret": "A SIMULATION of an idealised GPU, labelled with its "
+                     "assumptions. Cycle counts illustrate the mechanisms; "
+                     "they are not predictions for a particular GPU.",
+        "references": ["Textbook Sections 9.6.1 (SIMT), 9.8.1-9.8.2 (GPUs, "
+                       "CUDA), 9.3.1 (fine-grained multithreading); review "
+                       "question 11.",
+                       "NVIDIA CUDA C++ Programming Guide (thread hierarchy, "
+                       "SIMT architecture)."]},
+    "ch9_hpc_htc": {
+        "objectives": [
+            "Distinguish HPC (one tightly coupled problem) from HTC (many "
+            "independent jobs) on the same cluster.",
+            "Identify partitioning, communication, synchronisation and data "
+            "dependencies in an HPC computation.",
+            "Explain job queues and dynamic resource allocation in HTC.",
+            "Compare makespan, speedup, efficiency, throughput and "
+            "utilisation, and how each scales with the number of nodes."],
+        "background": "A multicomputer consists of nodes with their own "
+                      "processors, memory and operating system connected by a "
+                      "network; nodes communicate by messages. In HPC many "
+                      "nodes cooperate on one tightly coupled problem; in HTC "
+                      "many independent jobs are run, as in a search engine or "
+                      "a render farm. HPC minimises the time to solve one "
+                      "problem (strong scaling, Amdahl); HTC maximises the "
+                      "jobs completed per unit of time.",
+        "extra": [
+            ["The HPC example",
+             "A distributed matrix computation (a Jacobi iteration on a large "
+             "grid): each node owns a strip of rows. Every iteration it "
+             "updates its strip (compute), waits at a barrier for the "
+             "slowest node (synchronisation), exchanges its boundary rows "
+             "with its neighbours (halo exchange) and joins a global sum of "
+             "the residual (allreduce, log2 P steps). Iteration k+1 needs the "
+             "neighbours' rows from iteration k: a data dependency."],
+            ["The HTC example",
+             "A batch of independent image-processing jobs (or a parameter "
+             "sweep). Jobs wait in a queue; whenever a node is free the "
+             "scheduler dispatches the next job (FIFO, shortest job first or "
+             "longest job first). No job waits for another."],
+            ["They overlap",
+             "A supercomputer runs many HPC jobs at once and is judged by its "
+             "throughput too; an HTC sweep may consist of small parallel "
+             "jobs. The distinction is about what you optimise."],
+            ["Model assumptions",
+             "Abstract time units. Compute work divides perfectly except for "
+             "the serial part and the random load imbalance; communication "
+             "cost per step is a parameter (constant for halo exchange, "
+             "proportional to log2 P for the allreduce). Job durations are "
+             "random around the mean with the chosen variation; the HTC batch "
+             "contains exactly the same total work as the HPC problem."]],
+        "observe": "HPC timelines show the rhythm compute - wait - "
+                   "communicate; the communication share grows with the node "
+                   "count. HTC timelines are packed with independent jobs "
+                   "until the queue empties; long jobs at the end leave nodes "
+                   "idle.",
+        "interpret": "An ANALYTICAL (discrete-event) MODEL, not a "
+                     "measurement. Use it to compare trends: where speedup "
+                     "flattens, what limits utilisation.",
+        "references": ["Textbook Sections 9.9.1 (message passing, HPC and "
+                       "HTC), 9.1.4 (Amdahl and Gustafson), Chapter 10 (MPI)."]},
+    "ch9_wormhole": {
+        "objectives": [
+            "Describe wormhole switching with head, body and tail flits and "
+            "channel reservation.",
+            "Recognise contention, backpressure and head-of-line blocking.",
+            "Explain how cyclic channel dependencies cause deadlock, and read "
+            "a wait-for graph.",
+            "Explain deadlock avoidance by dimension-order (XY) routing and by "
+            "virtual-channel classes."],
+        "background": "In wormhole switching a switch starts forwarding as soon "
+                      "as the header has arrived, and the packet stretches "
+                      "across several switches like a worm; latency becomes "
+                      "almost independent of the distance (D + L - 1 cycles "
+                      "instead of D x L for store-and-forward). The head "
+                      "reserves each channel; the tail releases it. Buffers "
+                      "hold only a few flits, so a blocked head stops the "
+                      "whole worm and its reserved channels block other "
+                      "packets.",
+        "extra": [
+            ["Deadlock and how to avoid it",
+             "A packet holds channels while waiting for the next one. If "
+             "packets wait for each other in a circle, none can ever move: "
+             "deadlock. It is possible exactly when the channel dependency "
+             "graph (CDG: channel c1 -> c2 if a packet may hold c1 and "
+             "request c2) has a cycle. XY routing goes all the way in X "
+             "first, so a packet never turns from Y back into X: no cycle "
+             "can close. Mixing XY and YX packets allows all eight turns. "
+             "Virtual channels split one physical link into several buffers; "
+             "assigning XY packets to one VC class and YX packets to another "
+             "gives two separate, acyclic CDGs."],
+            ["Deadlock versus congestion",
+             "The simulator reports deadlock only if a set of packets is "
+             "closed - every member's head waits for virtual channels owned "
+             "only by members - and none of their flits can move. Congested "
+             "packets (hotspot, head-of-line blocking) wait too, but the "
+             "chain of waiting always ends at a packet that is moving, so "
+             "they eventually proceed; they are counted as blocked cycles, "
+             "not as deadlock."],
+            ["Simplified router assumptions",
+             "Input-buffered routers with V virtual channels of B flits per "
+             "input port; a VC belongs to one packet from head to tail; one "
+             "flit per link, per input port and per output port per cycle; "
+             "round-robin arbitration; one cycle per hop; credit-based "
+             "backpressure; the local port injects and ejects one flit per "
+             "cycle. Node numbers run row by row: node = y * width + x."]],
+        "observe": "Coloured links are reserved by the packet of that colour. "
+                   "In the deadlock scenario four packets each hold one link "
+                   "of a square and want the next one: the wait-for graph is "
+                   "a cycle and nothing moves again. XY routing or VC classes "
+                   "deliver the same packets.",
+        "interpret": "A cycle-accurate FUNCTIONAL SIMULATION of an idealised "
+                     "router. Latencies are in router cycles of this model.",
+        "references": ["Textbook Section 9.9.2 (interconnection networks, "
+                       "switching); review question 13.",
+                       "W. J. Dally and B. Towles, Principles and Practices of "
+                       "Interconnection Networks (Chapters 13-14: deadlock, "
+                       "virtual channels).",
+                       "W. J. Dally and C. L. Seitz, Deadlock-free message "
+                       "routing in multiprocessor interconnection networks "
+                       "(1987); J. Duato (1993)."]},
     "ch9_topology": {
         "objectives": ["Compare interconnect topologies by degree, diameter, "
                        "bisection width and link count."],
@@ -680,7 +1494,8 @@ THEORY = {
         "observe": "The hypercube keeps both degree and diameter small (log n); "
                    "the mesh grows as sqrt(n).",
         "interpret": "Exact graph metrics (a model, not a measurement).",
-        "references": ["Textbook Chapter 9."]},
+        "references": ["Textbook Section 9.9.2 (interconnection networks, "
+                       "Figure 9.6)."]},
     "ch11_matmul": {
         "objectives": ["Measure how loop order and blocking affect speed.",
                        "Connect the speedups to cache behaviour."],
@@ -766,6 +1581,24 @@ THEORY = {
 }
 
 
+def source_files(exp_id):
+    """The source files an experiment displays (only those it declares)."""
+    exp = BY_ID.get(exp_id)
+    if exp is None:
+        return None
+    files = []
+    for rel in exp.get("code", []):
+        path = os.path.realpath(os.path.join(REPO_ROOT, rel))
+        if not path.startswith(os.path.realpath(REPO_ROOT) + os.sep):
+            continue                                  # never leave the repo
+        try:
+            with open(path, encoding="utf-8") as f:
+                files.append({"path": rel, "text": f.read(200000)})
+        except OSError:
+            files.append({"path": rel, "text": None})
+    return files
+
+
 def public_list():
     """The experiment metadata the browser needs (no handlers/functions)."""
     out = []
@@ -777,6 +1610,11 @@ def public_list():
             "hdl": e.get("hdl", False),
             "questions": e.get("questions", []),
             "theory": THEORY.get(e["id"], {}),
+            # evidence: measured / simulation / analytical / illustration
+            "evidence": e.get("evidence", []),
+            "code": e.get("code", []),           # repository source files
+            "presets": e.get("presets", []),
+            "player": e.get("player", False),    # step/play controls
             "params": [{k: v for k, v in spec.items()}
                        for spec in e.get("params", [])],
         })

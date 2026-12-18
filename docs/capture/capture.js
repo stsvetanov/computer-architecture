@@ -48,6 +48,32 @@ const SHOTS = [
       frame: 66}},
   {id: "ch9_amdahl", params: {p: 0.95, nmax: 128}},
   {id: "ch9_topology", params: {n: 64}},
+  // Chapter 9 laboratories: cropped to the interesting part of the result
+  {id: "ch9_mesi", file: "ch9_mesi.png", after: async (p) => L.setFrame(p, 2),
+    clip: ["#exp-title", ".c9-row"]},
+  {id: "ch9_false_sharing", params: {threads: 4, iters: 20000000}, timeout: 180000,
+    clip: [".c9-section", ".c9-bars"]},
+  {id: "ch9_false_sharing", file: "ch9_false_sharing_mesi.png",
+    params: {threads: 4, iters: 2000000},
+    after: async (p) => L.setFrame(p, 9),
+    clip: [".c9-section@3"]},
+  {id: "ch9_simd", params: {mode: "measure", kernel: "add", type: "f32", n: 16384, iters: 5000},
+    timeout: 180000, clip: [".c9-cpu", ".c9-bars"]},
+  {id: "ch9_simd", file: "ch9_simd_lanes.png", params: {mode: "simulate", type: "i16"},
+    after: async (p) => {
+      await p.click('button.c9-tab[data-b="256"]');
+      await L.setFrame(p, 6);
+    }, clip: [".c9-tabs", ".c9-lanes"]},
+  {id: "ch9_simt", params: {kernel: "image", rows: 16, cols: 24, sms: 3},
+    after: async (p) => {
+      await L.setFrame(p, 0.3);
+      await p.click(".gcell2:nth-child(30)");
+    }, clip: [".player", ".c9-row", ".c9-info"]},
+  {id: "ch9_wormhole", params: {w: 4, h: 4, pattern: "cycle", npackets: 4, length: 4, buf: 2,
+      vcs: 1, routing: "xy-yx", vc_policy: "any"},
+    after: async (p) => L.setFrame(p, "last"), clip: [".c9-alert", ".c9-row"]},
+  {id: "ch9_hpc_htc", after: async (p) => L.setFrame(p, 0.35),
+    clip: [".player", ".c9-row", ".c9-section@1"]},
   {id: "ch11_matmul", params: {n: 256, block: 32}, timeout: 120000},
   {id: "ch11_roofline", params: {peak: 100, bw: 25}},
   {id: "ch13_decode", params: {word: "0x00C68633"}},
@@ -57,9 +83,14 @@ const SHOTS = [
   {id: "ch8_paging", params: {refs: "7 0 1 2 0 3 0 4 2 3 0 3 2", frames: 3, policy: "lru"}},
 ];
 
-async function shoot(page, id, file) {
-  const el = await page.$("#experiment");
-  await el.screenshot({path: path.join(L.IMAGES, file)});
+async function shoot(page, id, file, clip) {
+  if (clip) {
+    await page.screenshot({path: path.join(L.IMAGES, file), fullPage: true,
+                           clip: await L.clipOf(page, clip)});
+  } else {
+    const el = await page.$("#experiment");
+    await el.screenshot({path: path.join(L.IMAGES, file)});
+  }
   console.log("  wrote", file);
 }
 
@@ -104,7 +135,7 @@ async function simShot(page, arch, file, micro) {
   }
 
   for (const s of SHOTS) {
-    if (!L.wanted(s.id)) continue;
+    if (!L.wanted(s.id) && !(s.file && L.wanted(s.file.replace(".png", "")))) continue;
     console.log("experiment:", s.id);
     await L.select(page, s.id);
     if (s.params) await L.setParams(page, s.params);
@@ -116,7 +147,7 @@ async function simShot(page, arch, file, micro) {
       await page.waitForTimeout(200);
     }
     if (s.after) await s.after(page);
-    await shoot(page, s.id, s.id + ".png");
+    await shoot(page, s.id, s.file || s.id + ".png", s.clip);
   }
 
   if (process.argv.length > 2) { await browser.close(); console.log("done."); return; }

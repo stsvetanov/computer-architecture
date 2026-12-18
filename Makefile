@@ -69,6 +69,8 @@ test-web:
 	python3 web/tests/test_server.py
 	@echo "=== VHDL structure model tests ==="
 	python3 web/tests/test_hdl.py
+	@echo "=== Chapter 9 parallel-architecture lab tests ==="
+	python3 web/tests/test_parallel.py
 
 # Build and run every chapter's command-line examples (`make run` in each
 # chapter). Chapters skip the parts whose optional tools are missing.

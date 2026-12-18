@@ -123,6 +123,13 @@ def dispatch(method, path, body_bytes):
                 return _json({"ok": False, "error": str(e)}, 400)
             return _json(result)
 
+        # ---- source code an experiment declares (read-only, whitelisted) ----
+        if path.startswith("/api/code/") and method == "GET":
+            files = experiments.source_files(path[len("/api/code/"):])
+            if files is None:
+                return _json({"ok": False, "error": "unknown experiment"}, 404)
+            return _json({"ok": True, "files": files})
+
         # ---- structure of the VHDL components (diagram + source views) ----
         if path == "/api/hdl" and method == "GET":
             return _json(hdl.design())

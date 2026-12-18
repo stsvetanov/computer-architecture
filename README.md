@@ -179,6 +179,43 @@ New interactive models cover the pipeline and the OS/memory topics:
 Also: **process states & round-robin scheduling** (Ch 7) and **memory
 allocation & fragmentation** (first/best/worst fit, Ch 8).
 
+### Parallel architectures lab (Chapter 9)
+
+Six interactive pages cover Chapter 9 of the textbook. Each one has a
+Reset / Back / Play / Step / slider player, objectives, theory, presets,
+metrics, interpretation, exercises and the source code. Each one also says
+whether a number is **measured** on your machine, comes from a **functional
+simulation**, or from an **analytical model**:
+
+- **SIMD**: a real C benchmark of scalar vs SSE / AVX / AVX2 / AVX-512
+  intrinsics (vector add, dot product, image), with run-time CPU detection,
+  achieved vs theoretical speedup, GFLOP/s and bandwidth. Instruction sets the
+  CPU lacks are modelled. A register view shows one instruction working on
+  every lane.
+- **GPU SIMT**: blocks on SMs, warps on lanes, thread → element mapping,
+  divergence and latency hiding. No GPU needed.
+- **MESI coherence** and **false sharing**: step through bus transactions and
+  invalidations, then measure packed vs padded counters and watch the cause
+  side by side.
+- **Wormhole switching**: flits, virtual channels, backpressure, head-of-line
+  blocking and a *detected* deadlock with its wait-for graph, plus its
+  avoidance by XY routing or VC classes.
+- **HPC vs HTC**: one coupled job vs a queue of independent jobs on the same
+  nodes.
+
+<p align="center"><img src="docs/gifs/ch9-wormhole-deadlock.gif" alt="Wormhole switching: packets forming a deadlock cycle" width="820"></p>
+
+<table>
+<tr>
+<td align="center"><img src="docs/images/ch9_simd.png" alt="SIMD benchmark" width="330"><br><sub><b>SIMD</b>: measured SSE/AVX2, modelled AVX-512</sub></td>
+<td align="center"><img src="docs/gifs/ch9-simt.gif" alt="GPU SIMT" width="330"><br><sub><b>GPU SIMT</b>: warps, lanes and thread mapping</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/gifs/ch9-false-sharing.gif" alt="False sharing vs padding" width="330"><br><sub><b>False sharing</b>: MESI traffic, packed vs padded</sub></td>
+<td align="center"><img src="docs/images/ch9_hpc_htc.png" alt="HPC vs HTC" width="330"><br><sub><b>HPC vs HTC</b> on the same eight nodes</sub></td>
+</tr>
+</table>
+
 ### …and more, organised by chapter
 
 <table>
@@ -192,7 +229,7 @@ allocation & fragmentation** (first/best/worst fit, Ch 8).
 </tr>
 </table>
 
-Sixteen chapter experiments plus the multi-architecture processor simulator
+Twenty-two chapter experiments plus the multi-architecture processor simulator
 span Chapters 2–13 (digital logic, the CPU datapath and pipeline, caches, data
 representation, virtual memory and paging, process scheduling, parallelism,
 performance and RISC-V). See the
@@ -243,7 +280,7 @@ containers and VMs; see
 | 6 | [`06-buses-interconnects`](06-buses-interconnects/) | Bus/PCIe/USB/DDR bandwidth; a UART frame; bus arbitration |
 | 7 | [`07-interrupts-io-storage`](07-interrupts-io-storage/) | Polling vs interrupts vs DMA; disk vs SSD timing; RAID; live interrupt counters |
 | 8 | [`08-virtual-memory`](08-virtual-memory/) | Copy-on-write; lazy allocation and page faults; address translation; the TLB |
-| 9 | [`09-parallel-architectures`](09-parallel-architectures/) | Amdahl's law; false sharing; SIMD auto-vectorisation; interconnect topologies |
+| 9 | [`09-parallel-architectures`](09-parallel-architectures/) | Amdahl's law; MESI and false sharing; SIMD intrinsics (SSE/AVX/AVX-512); GPU SIMT; wormhole switching and deadlock; HPC vs HTC |
 | 10 | [`10-parallel-programming`](10-parallel-programming/) | OpenMP; data races and three fixes; MPI; MapReduce |
 | 11 | [`11-performance`](11-performance/) | Matrix-multiply optimisation; timing pitfalls; the roofline model; the iron law |
 | 12 | [`12-hardware-security`](12-hardware-security/) | Stack canary; timing side channel; the cache timing gap; ASLR; CPU vulnerabilities |

@@ -28,9 +28,15 @@ const Viz = (() => {
     return h("table", null, html);
   }
 
+  // Renderers added by other files (e.g. parallel.js for Chapter 9).
+  const extra = {}, extraProc = {};
+  function register(id, fn) { extra[id] = fn; }
+  function registerProc(id, fn) { extraProc[id] = fn; }
+
   // ---- dispatch for JSON experiments ----
   function render(id, el, data) {
     el.innerHTML = "";
+    if (extra[id]) return extra[id](el, data);
     ({
       ch4_cache: cache, ch5_datarep: datarep, ch8_translate: translate,
       ch9_amdahl: amdahl, ch9_topology: topology, ch11_roofline: roofline,
@@ -304,6 +310,7 @@ const Viz = (() => {
   // ---- proc experiments ----
   function renderProc(id, el, data) {
     el.innerHTML = "";
+    if (extraProc[id]) return extraProc[id](el, data.data || {}, data);
     if (id === "ch11_matmul") {
       el.appendChild(h("p", {class: "note"}, "Real measurements on this machine:"));
       el.appendChild(h("pre", null, (data.rows || []).join("\n") || data.log));
@@ -416,5 +423,6 @@ const Viz = (() => {
     ctx.restore();
   }
 
-  return {render, renderProc, renderClient};
+  return {render, renderProc, renderClient, register, registerProc,
+          chart, lineChart, table, kv, h, esc};
 })();

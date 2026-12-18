@@ -35,6 +35,11 @@ results are labelled **real** (an actual simulation/measurement) or **model**
   and interconnect topologies (Ch 9), matrix-multiply benchmark and the
   roofline model (Ch 11), and the RISC-V decoder (Ch 13), plus a client-side
   logic/ALU model (Ch 2).
+- **Parallel architectures (Ch 9)**: SIMD benchmark with register lanes,
+  GPU SIMT, MESI coherence, false sharing (measured + simulated), wormhole
+  switching with deadlock detection, and HPC vs HTC. These pages share a
+  Reset / Back / Play / Step player (`static/js/parallel.js`) and label every
+  result as measured, simulation, analytical model or illustration.
 - **Microarchitecture & OS models**: a 5-stage pipeline with hazards and
   forwarding (Ch 3), process states & round-robin scheduling (Ch 7), memory
   allocation & fragmentation and demand paging (Ch 8).
@@ -63,10 +68,11 @@ web/
 │   ├── mic1.py      Mic-1 microarchitecture running IJVM microcode
 │   ├── hack.py      Hack metadata (executed via the VHDL pipeline)
 │   └── tests/       automated tests for every architecture
-├── tests/           tests for the server backends and the VHDL model
+├── tests/           tests for the server backends, the VHDL model and the
+│                    Chapter 9 labs (test_parallel.py)
 ├── requirements.txt Flask (optional)
 └── static/          index.html, css/, js/ (wave.js, cpu.js, hdl.js, viz.js,
-                     sim.js, app.js)
+                     sim.js, parallel.js, app.js)
 ```
 
 ## Multi-architecture processor simulator
@@ -224,11 +230,18 @@ interface; use SSH forwarding for remote access.
 5. Work through the **Questions for students** at the bottom; the raw
    simulation/execution **log** is available in a collapsible panel.
 
+Every experiment also has a **Source code** panel. It loads the files it runs
+from `GET /api/code/<experiment id>`, which serves only the files on the
+experiment's whitelist.
+
 ## Extending it
 
 To add an experiment, append one entry to `EXPERIMENTS` in `experiments.py`
 (id, chapter, kind, description, params, and either a handler or a VHDL source
-list), and — for a new result shape — a small renderer in `static/js/viz.js`.
+list), and — for a new result shape — a small renderer in `static/js/viz.js` (or one
+registered with `Viz.register(id, fn)` from a separate file, as `parallel.js`
+does). Optional keys: `evidence` (tags), `presets` (scenario buttons) and
+`code` (files shown in the source panel).
 No other wiring is needed; the navigation and parameter forms are generated
 from the registry.
 

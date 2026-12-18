@@ -24,6 +24,11 @@ _CHAPTER_DIRS = {
     "pagetable": "08-virtual-memory",
     "amdahl":    "09-parallel-architectures",
     "topology":  "09-parallel-architectures",
+    "simd_model": "09-parallel-architectures",
+    "simt":      "09-parallel-architectures",
+    "wormhole":  "09-parallel-architectures",
+    "hpc_htc":   "09-parallel-architectures",
+    "mesi":      "09-parallel-architectures",
     "roofline":  "11-performance",
     "decode":    "13-riscv",
 }
@@ -148,6 +153,70 @@ def topology_metrics(n):
                      "bisection": str(m["bisection"]),
                      "links": str(m["links"])})
     return {"real": True, "model": True, "n": n, "rows": rows}
+
+
+# --------------------------------------------------------------------------
+# Chapter 9 - parallel architecture models (simd_model.py, simt.py,
+# wormhole.py, hpc_htc.py, mesi.py). Each returns its own data structure;
+# the evidence type (simulation / analytical model) is stated by the
+# experiment registry and shown by the browser.
+# --------------------------------------------------------------------------
+def simd_model(kernel, typ, n, iters, aligned):
+    sm = _load("simd_model")
+    out = sm.model(kernel, typ, n, iters, aligned)
+    eb = sm.TYPES[typ][0]
+    out["lanes"] = {str(b): sm.lane_trace(kernel, typ, b, 4)
+                    for b in (0, 128, 256, 512, 1024)}
+    out["mnemonics"] = {isa: sm.mnemonic(isa, kernel, typ)
+                        for isa, _b, _r, _d in sm.ISAS
+                        if sm.supported(isa, kernel, typ)}
+    out["registers"] = {str(b): r for _i, b, r, _d in sm.ISAS}
+    out["elem_bits"] = eb
+    return out
+
+
+def simt_simulate(p):
+    return _load("simt").simulate(
+        kernel=p["kernel"], rows=p["rows"], cols=p["cols"],
+        block_x=p["block_x"], block_y=p["block_y"], grid_x=p["grid_x"],
+        grid_y=p["grid_y"], warp_size=p["warp_size"], lanes=p["lanes"],
+        sms=p["sms"], max_blocks=p["max_blocks"],
+        mem_latency=p["mem_latency"], split=p["split"])
+
+
+def wormhole_simulate(p):
+    return _load("wormhole").simulate(
+        w=p["w"], h=p["h"], pattern=p["pattern"], src=p["src"], dst=p["dst"],
+        npackets=p["npackets"], length=p["length"], buf=p["buf"],
+        vcs=p["vcs"], routing=p["routing"], vc_policy=p["vc_policy"],
+        rate=p["rate"], max_cycles=p["max_cycles"], seed=p["seed"])
+
+
+def hpc_htc_compare(p):
+    return _load("hpc_htc").compare(
+        nodes=p["nodes"], work=p["work"], steps=p["steps"], comm=p["comm"],
+        comm_pattern=p["comm_pattern"], serial_pct=p["serial_pct"],
+        imbalance_pct=p["imbalance_pct"], njobs=p["njobs"],
+        var_pct=p["var_pct"], policy=p["policy"], dispatch=p["dispatch"],
+        arrival=p["arrival"], seed=p["seed"])
+
+
+def mesi_run(scenario, ops, ncores, lines, rounds):
+    me = _load("mesi")
+    if scenario == "custom":
+        out = me.run(me.parse_ops(ops, ncores), ncores, lines)
+        out.update(scenario="custom", title="Your operations",
+                   explain="Operations entered by you (P<core> R|W|I <addr> "
+                           "[value]; I = increment = read + write).")
+        return out
+    return me.scenario(scenario, ncores, lines, rounds)
+
+
+def mesi_false_sharing_pair(ncores, rounds):
+    """The same increments with packed and with padded counters."""
+    me = _load("mesi")
+    return {"packed": me.scenario("false-sharing", ncores, 4, rounds),
+            "padded": me.scenario("false-sharing-padded", ncores, 4, rounds)}
 
 
 # --------------------------------------------------------------------------

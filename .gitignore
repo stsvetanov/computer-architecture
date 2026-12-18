@@ -32,6 +32,8 @@ a.out
 /08-virtual-memory/tlb_matrix
 /09-parallel-architectures/false_sharing
 /09-parallel-architectures/vectorize
+/09-parallel-architectures/simd_bench
+/09-parallel-architectures/cuda/simt_demo
 /10-parallel-programming/omp_hello
 /10-parallel-programming/omp_dotproduct
 /10-parallel-programming/race_counter

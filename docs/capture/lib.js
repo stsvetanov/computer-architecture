@@ -95,8 +95,39 @@ async function setCursor(page, fraction) {
 
 const tab = (page, id) => page.click(`.lab-tab[data-tab="${id}"]`);
 
+// ---- Chapter 9 players (Reset / Back / Play / Step / slider) ----
+
+// Move the k-th player's slider to a frame (a fraction 0..1, or "last").
+async function setFrame(page, where, k = 0) {
+  await page.evaluate(([where, k]) => {
+    const r = document.querySelectorAll(".player input[type=range]")[k];
+    const max = +r.max;
+    r.value = String(where === "last" ? max : where <= 1 ? Math.round(where * max) : where);
+    r.dispatchEvent(new Event("input", {bubbles: true}));
+  }, [where, k]);
+  await page.waitForTimeout(150);
+}
+
+// The page rectangle that encloses the first match (or "sel@n": the n-th) of every selector
+// (for cropped screenshots: page.screenshot({clip, fullPage: true})).
+async function clipOf(page, selectors, pad = 8) {
+  return page.evaluate(([sels, pad]) => {
+    let x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0;
+    for (const s of sels) {
+      const [sel, n] = s.split("@");          // "selector@2" = its third match
+      const e = document.querySelectorAll(sel)[+(n || 0)];
+      if (!e) continue;
+      const r = e.getBoundingClientRect();
+      x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top);
+      x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom);
+    }
+    return {x: Math.max(0, x0 - pad + scrollX), y: Math.max(0, y0 - pad + scrollY),
+            width: x1 - x0 + 2 * pad, height: y1 - y0 + 2 * pad};
+  }, [selectors, pad]);
+}
+
 // Names given on the command line select what to (re)generate; none = all.
 const wanted = (name) => process.argv.length <= 2 || process.argv.slice(2).includes(name);
 
 module.exports = {BASE, IMAGES, GIFS, openApp, select, setParams, run,
-                  drill, clickWire, setCursor, tab, wanted};
+                  drill, clickWire, setCursor, tab, wanted, setFrame, clipOf};

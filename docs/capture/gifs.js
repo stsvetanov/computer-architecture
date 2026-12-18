@@ -2,7 +2,8 @@
 //
 //   node gifs.js             (server must be running)
 //   node gifs.js linked cpu  only the named GIFs
-//                            (linked, waveform, cpu, cache, simulator)
+//                            (linked, waveform, cpu, cache, simulator,
+//                             ch9 = all Chapter 9 GIFs, or one by its name)
 //
 // Captures viewport frames with Playwright and encodes them to GIF with gifenc
 // (pure JS; no ffmpeg/ImageMagick needed). Writes to docs/gifs/.
@@ -153,6 +154,46 @@ async function simGif(page) {
   encodeGif(frames, path.join(L.GIFS, "simulator.gif"), 1300);
 }
 
+// ---- Chapter 9: step a lab's player through its frames ----
+async function playerGif(page, {id, params, clip, frames, name, delay, setup}) {
+  console.log("gif:", name);
+  await page.setViewportSize({width: 1360, height: 900});
+  await L.select(page, id);
+  await L.setParams(page, params);
+  await L.run(page, 180000);
+  if (setup) await setup(page);
+  const shots = [];
+  for (const f of frames) {
+    await L.setFrame(page, f);
+    await page.waitForTimeout(120);
+    shots.push(await page.screenshot({fullPage: true, clip: await L.clipOf(page, clip)}));
+  }
+  encodeGif(shots, path.join(L.GIFS, name + ".gif"), delay || 700);
+  await page.setViewportSize({width: 1120, height: 720});
+}
+
+const range = (a, b) => Array.from({length: b - a + 1}, (_, i) => a + i);
+
+const CH9_GIFS = [
+  {name: "ch9-wormhole-deadlock", id: "ch9_wormhole", delay: 900,
+   params: {w: 4, h: 4, pattern: "cycle", npackets: 4, length: 4, buf: 2, vcs: 1,
+            routing: "xy-yx", vc_policy: "any"},
+   clip: [".player", ".c9-row"], frames: [...range(0, 5), 5, 5]},
+  {name: "ch9-wormhole-hol", id: "ch9_wormhole", delay: 500,
+   params: {w: 4, h: 3, pattern: "hol", length: 4, buf: 2, vcs: 1, routing: "xy", vc_policy: "any"},
+   clip: [".player", ".c9-row"], frames: range(0, 22)},
+  {name: "ch9-false-sharing", id: "ch9_false_sharing", delay: 650,
+   params: {threads: 2, iters: 2000000, rounds: 3},
+   clip: [".c9-section@3"], frames: range(0, 11)},
+  {name: "ch9-mesi", id: "ch9_mesi", delay: 1400, params: {},
+   clip: [".player", ".c9-row"], frames: range(0, 3)},
+  {name: "ch9-simt", id: "ch9_simt", delay: 250,
+   params: {kernel: "image", rows: 16, cols: 24, sms: 3},
+   clip: [".player", ".c9-row"], frames: range(0, 30).map((i) => i / 30)},
+  {name: "ch9-hpc-htc", id: "ch9_hpc_htc", delay: 250, params: {},
+   clip: [".player", ".c9-row"], frames: range(0, 24).map((i) => i / 24)},
+];
+
 (async () => {
   fs.mkdirSync(L.GIFS, {recursive: true});
   const browser = await chromium.launch();
@@ -162,6 +203,7 @@ async function simGif(page) {
   if (L.wanted("cpu")) await cpuGif(page);
   if (L.wanted("cache")) await cacheGif(page);
   if (L.wanted("simulator")) await simGif(page);
+  for (const g of CH9_GIFS) if (L.wanted(g.name) || L.wanted("ch9")) await playerGif(page, g);
   await browser.close();
   console.log("done.");
 })().catch((e) => { console.error(e); process.exit(1); });
