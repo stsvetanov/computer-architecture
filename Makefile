@@ -67,6 +67,8 @@ test-sim:
 test-web:
 	@echo "=== web server tests ==="
 	python3 web/tests/test_server.py
+	@echo "=== command runner tests ==="
+	python3 web/tests/test_runner.py
 	@echo "=== VHDL structure model tests ==="
 	python3 web/tests/test_hdl.py
 	@echo "=== Chapter 9 parallel-architecture lab tests ==="

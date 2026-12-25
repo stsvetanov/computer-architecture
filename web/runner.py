@@ -28,10 +28,41 @@ except ImportError:          # pragma: no cover
 MAX_OUTPUT = 256 * 1024      # cap captured stdout/stderr (bytes)
 
 
+MAX_NEW_TASKS = 256          # processes + threads a run may add
+
+
+def _user_task_count():
+    """Count the processes and threads this user already has (0 if unknown)."""
+    uid = os.getuid()
+    total = 0
+    try:
+        pids = [d for d in os.listdir("/proc") if d.isdigit()]
+    except OSError:          # no /proc (e.g. macOS)
+        return 0
+    for pid in pids:
+        try:
+            with open("/proc/%s/status" % pid, "rb") as f:
+                fields = dict(line.split(b":", 1) for line in f if b":" in line)
+            if int(fields[b"Uid"].split()[0]) == uid:
+                total += int(fields[b"Threads"])
+        except (OSError, KeyError, ValueError, IndexError):
+            continue         # the process ended while we were looking
+    return total
+
+
 def _limits(cpu_seconds, mem_bytes):
     """Return a preexec_fn that caps CPU time, memory and new processes."""
     if resource is None:
         return None
+
+    # RLIMIT_NPROC is compared with ALL tasks of the user, not only with the
+    # children of this run. A fixed cap would make every fork fail (EAGAIN,
+    # "cc: Resource temporarily unavailable") on a busy desktop, so allow
+    # MAX_NEW_TASKS on top of what is already running.
+    nproc = _user_task_count() + MAX_NEW_TASKS
+    hard = resource.getrlimit(resource.RLIMIT_NPROC)[1]
+    if hard != resource.RLIM_INFINITY:
+        nproc = min(nproc, hard)
 
     def apply():
         # New session so we can kill the whole group on timeout.
@@ -47,7 +78,7 @@ def _limits(cpu_seconds, mem_bytes):
             except (ValueError, OSError):
                 pass
         try:
-            resource.setrlimit(resource.RLIMIT_NPROC, (256, 256))
+            resource.setrlimit(resource.RLIMIT_NPROC, (nproc, nproc))
         except (ValueError, OSError):
             pass
     return apply
